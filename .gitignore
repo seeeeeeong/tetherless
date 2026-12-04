@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+tetherless.properties
+.idea/
+*.iml
+.DS_Store
+.kotlin/

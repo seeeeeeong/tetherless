@@ -1,0 +1,51 @@
+complexity:
+  CyclomaticComplexMethod:
+    threshold: 8
+  CognitiveComplexMethod:
+    active: true
+    threshold: 10
+  LongMethod:
+    threshold: 40
+  LongParameterList:
+    functionThreshold: 4
+    constructorThreshold: 6
+  NestedBlockDepth:
+    threshold: 3
+    excludes: ['**/test/**']
+  TooManyFunctions:
+    thresholdInFiles: 15
+    thresholdInClasses: 15
+
+comments:
+  active: true
+  CommentOverPrivateFunction:
+    active: true
+  CommentOverPrivateProperty:
+    active: true
+  AbsentOrWrongFileLicense:
+    active: false
+
+style:
+  ForbiddenComment:
+    active: true
+  MagicNumber:
+    active: true
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreNamedArgument: true
+    ignoreEnums: true
+    excludes: ['**/test/**']
+  ReturnCount:
+    max: 3
+  ThrowsCount:
+    max: 3
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable', 'Test']
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: true
+  SwallowedException:
+    active: true

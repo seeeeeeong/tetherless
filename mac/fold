@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
+readonly ENV_FILE="$CONFIG_DIR/proxy.env"
+readonly RUN_DIR="$CONFIG_DIR/run"
+readonly PID_FILE="$RUN_DIR/sing-box.pid"
+readonly LOG_FILE="$RUN_DIR/sing-box.log"
+readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
+readonly TAILNET_RANGES='"100.64.0.0/10", "fd7a:115c:a1e0::/48"'
+
+die() {
+  echo "fold: $*" >&2
+  exit 1
+}
+
+usage() {
+  echo "usage: fold on|off|status" >&2
+  exit 2
+}
+
+env_value() {
+  sed -n "s/^$1=//p" "$ENV_FILE"
+}
+
+load_env() {
+  [[ -f $ENV_FILE ]] || die "missing $ENV_FILE. Run mac/install.sh in the tetherless repo."
+  PROXY_PORT=$(env_value PROXY_PORT)
+  PROXY_USERNAME=$(env_value PROXY_USERNAME)
+  PROXY_PASSWORD=$(env_value PROXY_PASSWORD)
+}
+
+wifi_device() {
+  networksetup -listallhardwareports | awk '/Hardware Port: Wi-Fi/ { getline; print $2 }'
+}
+
+gateway() {
+  ipconfig getoption "$(wifi_device)" router 2>/dev/null || true
+}
+
+pid() {
+  [[ -f $PID_FILE ]] && cat "$PID_FILE"
+}
+
+is_running() {
+  local current
+  current=$(pid) || return 1
+  ps -p "$current" >/dev/null 2>&1
+}
+
+sing_box_path() {
+  command -v sing-box || die "sing-box not found. Run: brew install sing-box"
+}
+
+write_sing_box_config() {
+  local server=$1
+  mkdir -p "$RUN_DIR"
+  cat >"$SING_BOX_CONFIG" <<JSON
+{
+  "log": { "level": "warn" },
+  "inbounds": [{
+    "type": "tun",
+    "address": ["172.19.0.1/30"],
+    "auto_route": true,
+    "route_exclude_address": ["$server/32", $TAILNET_RANGES]
+  }],
+  "outbounds": [{
+    "type": "socks",
+    "tag": "phone",
+    "server": "$server",
+    "server_port": $PROXY_PORT,
+    "username": "$PROXY_USERNAME",
+    "password": "$PROXY_PASSWORD"
+  }],
+  "route": { "auto_detect_interface": true, "final": "phone" }
+}
+JSON
+  chmod 600 "$SING_BOX_CONFIG"
+}
+
+start_sing_box() {
+  local binary=$1
+  "$binary" check -c "$SING_BOX_CONFIG"
+  sudo -v
+  sudo sh -c "nohup '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
+  sleep 1
+  is_running || {
+    tail -n 20 "$LOG_FILE" >&2
+    die "sing-box exited"
+  }
+}
+
+cmd_on() {
+  is_running && die "already on. Run fold off first."
+  load_env
+  local server binary
+  server=$(gateway)
+  [[ -n $server ]] || die "Wi-Fi has no gateway. Join the phone hotspot first."
+  nc -z -G 3 "$server" "$PROXY_PORT" 2>/dev/null || die "no proxy at $server:$PROXY_PORT. Tap Start in the Tetherless app."
+  binary=$(sing_box_path)
+  write_sing_box_config "$server"
+  start_sing_box "$binary"
+  echo "fold: on, all traffic goes through $server:$PROXY_PORT"
+}
+
+cmd_off() {
+  if ! is_running; then
+    sudo rm -f "$PID_FILE"
+    echo "fold: already off"
+    return
+  fi
+  sudo kill "$(pid)"
+  while is_running; do sleep 0.2; done
+  sudo rm -f "$PID_FILE"
+  echo "fold: off"
+}
+
+cmd_status() {
+  if is_running; then
+    echo "fold: on (pid $(pid), gateway $(gateway))"
+  else
+    echo "fold: off"
+  fi
+}
+
+main() {
+  [[ $# -eq 1 ]] || usage
+  case $1 in
+    on) cmd_on ;;
+    off) cmd_off ;;
+    status) cmd_status ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"
