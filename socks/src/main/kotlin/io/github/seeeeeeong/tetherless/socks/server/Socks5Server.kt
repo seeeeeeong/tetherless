@@ -1,15 +1,18 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
 import java.io.Closeable
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 
-class Socks5Server(private val config: ServerConfig) : Closeable {
-    private val workers: ExecutorService = Executors.newCachedThreadPool(DaemonThreadFactory("socks"))
+class Socks5Server(
+    private val config: ServerConfig,
+    threadFactory: ThreadFactory = DaemonThreadFactory("socks"),
+) : Closeable {
+    private val workers: ExecutorService = Executors.newCachedThreadPool(threadFactory)
     private val serverSocket = ServerSocket()
     private val sessions = ConcurrentHashMap.newKeySet<ClientSession>()
 
@@ -19,7 +22,7 @@ class Socks5Server(private val config: ServerConfig) : Closeable {
 
     fun start() {
         serverSocket.reuseAddress = true
-        serverSocket.bind(InetSocketAddress(config.bindAddress, config.port))
+        serverSocket.bind(config.listen)
         workers.execute(::acceptLoop)
     }
 
@@ -40,7 +43,13 @@ class Socks5Server(private val config: ServerConfig) : Closeable {
         }
     }
 
-    private fun acceptOrNull(): Socket? = runCatching { serverSocket.accept().apply { tcpNoDelay = true } }.getOrNull()
+    private fun acceptOrNull(): Socket? =
+        runCatching {
+            serverSocket.accept().apply {
+                tcpNoDelay = true
+                soTimeout = config.timeouts.handshakeMillis
+            }
+        }.getOrNull()
 
     private fun serve(session: ClientSession) {
         sessions += session

@@ -41,3 +41,30 @@ class UdpEchoServer(bind: InetAddress) : Closeable {
 
     override fun close() = socket.close()
 }
+
+class TcpTickServer(private val intervalMillis: Long) : Closeable {
+    private val server = ServerSocket(0, 0, InetAddress.getLoopbackAddress())
+    val address: InetSocketAddress get() = server.localSocketAddress as InetSocketAddress
+
+    init {
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) { tick(socket) }
+            }
+        }
+    }
+
+    private fun tick(socket: java.net.Socket) {
+        socket.use {
+            runCatching {
+                while (true) {
+                    it.getOutputStream().write(1)
+                    Thread.sleep(intervalMillis)
+                }
+            }
+        }
+    }
+
+    override fun close() = server.close()
+}

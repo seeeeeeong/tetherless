@@ -21,7 +21,8 @@ class AnonymousServerTest {
     private val loopback = InetAddress.getLoopbackAddress()
 
     private fun server(policy: ClientPolicy = ClientPolicy.ANY) =
-        Socks5Server(ServerConfig(port = 0, bindAddress = loopback, clientPolicy = policy)).also(Socks5Server::start)
+        Socks5Server(ServerConfig(listen = InetSocketAddress(loopback, 0), clientPolicy = policy))
+            .also(Socks5Server::start)
 
     @Test
     fun `accepts clients without authentication`() {

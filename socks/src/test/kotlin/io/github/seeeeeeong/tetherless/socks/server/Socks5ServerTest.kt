@@ -29,9 +29,8 @@ class Socks5ServerTest {
     fun startServer() {
         val config =
             ServerConfig(
-                port = 0,
+                listen = InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
                 authentication = Authentication.UsernamePassword(Credentials(USERNAME, PASSWORD)),
-                bindAddress = InetAddress.getLoopbackAddress(),
             )
         server = Socks5Server(config).also(Socks5Server::start)
     }

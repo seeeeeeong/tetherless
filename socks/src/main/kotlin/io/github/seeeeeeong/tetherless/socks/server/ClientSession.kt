@@ -37,7 +37,7 @@ internal class ClientSession(
         val request = readRequestOrReject() ?: return
         when (request.command) {
             Command.CONNECT -> tcpRelay().relay(request.endpoint)
-            Command.UDP_ASSOCIATE -> UdpAssociation(client, writer, workers, ::track).relay()
+            Command.UDP_ASSOCIATE -> udpAssociation().relay()
             Command.BIND -> writer.reply(ReplyCode.COMMAND_NOT_SUPPORTED)
         }
     }
@@ -71,7 +71,11 @@ internal class ClientSession(
             null
         }
 
-    private fun tcpRelay() = TcpRelay(client, writer, workers, config.connectTimeoutMillis, ::track)
+    private fun tcpRelay() =
+        TcpRelay(client, writer, TcpRelay.Context(workers, config.outbound, config.timeouts, ::track))
+
+    private fun udpAssociation() =
+        UdpAssociation(client, writer, UdpAssociation.Context(workers, config.outbound, ::track))
 
     private fun track(resource: Closeable) {
         resources += resource

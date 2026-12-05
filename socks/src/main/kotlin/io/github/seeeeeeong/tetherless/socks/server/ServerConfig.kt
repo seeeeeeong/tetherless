@@ -1,16 +1,18 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
 import io.github.seeeeeeong.tetherless.socks.domain.Authentication
+import io.github.seeeeeeong.tetherless.socks.domain.OutboundNetwork
 import java.net.InetAddress
+import java.net.InetSocketAddress
 
 data class ServerConfig(
-    val port: Int,
+    val listen: InetSocketAddress,
     val authentication: Authentication = Authentication.None,
-    val bindAddress: InetAddress = InetAddress.getByName("0.0.0.0"),
     val clientPolicy: ClientPolicy = ClientPolicy.ANY,
-    val connectTimeoutMillis: Int = DEFAULT_CONNECT_TIMEOUT_MILLIS,
+    val outbound: OutboundNetwork = OutboundNetwork.SYSTEM,
+    val timeouts: Timeouts = Timeouts(),
 ) {
-    private companion object {
-        const val DEFAULT_CONNECT_TIMEOUT_MILLIS = 10_000
+    companion object {
+        fun anyIpv4(port: Int): InetSocketAddress = InetSocketAddress(InetAddress.getByName("0.0.0.0"), port)
     }
 }

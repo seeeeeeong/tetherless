@@ -2,10 +2,10 @@
 
 Share a phone's mobile data with a Mac on the phone's hotspot, so the traffic is counted as the phone's own app data instead of tethering.
 
-A device on an Android hotspot normally sends its packets to the phone's kernel, which forwards them to the cellular network and books them as tethering. Tetherless keeps the hotspot only as a local link. The Mac sends all of its traffic to a SOCKS5 proxy inside the Tetherless app, and the app opens every outbound TCP connection and UDP flow itself over the phone's default network.
+A device on an Android hotspot normally sends its packets to the phone's kernel, which forwards them to the cellular network and books them as tethering. Tetherless keeps the hotspot only as a local link. The Mac sends all of its traffic to a SOCKS5 proxy inside the Tetherless app, and the app opens every outbound TCP connection and UDP flow itself. Outbound sockets and DNS lookups are bound to the cellular network, which the app keeps requested while it runs, so traffic stays on mobile data even if the phone joins Wi-Fi.
 
 ```
-Mac apps ─▶ sing-box TUN ─▶ hotspot (local) ─▶ Tetherless app (SOCKS5) ─▶ mobile data ─▶ internet
+Mac apps ─▶ sing-box TUN ─▶ hotspot (local) ─▶ Tetherless app (SOCKS5) ─▶ cellular network ─▶ internet
 ```
 
 Whether a carrier bills this as regular data depends on how it classifies traffic. Check the phone's per-app data usage and the carrier's own usage page after a short test, and read your plan's terms.

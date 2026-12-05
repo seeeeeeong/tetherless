@@ -10,10 +10,10 @@ sealed interface Host {
 }
 
 data class Endpoint(val host: Host, val port: Int) {
-    fun resolve(): InetSocketAddress =
+    fun resolve(network: OutboundNetwork = OutboundNetwork.SYSTEM): InetSocketAddress =
         when (host) {
             is Host.Address -> InetSocketAddress(host.value, port)
-            is Host.Name -> InetSocketAddress(InetAddress.getByName(host.value), port)
+            is Host.Name -> InetSocketAddress(network.resolve(host.value), port)
         }
 
     companion object {

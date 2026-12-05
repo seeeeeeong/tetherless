@@ -6,14 +6,14 @@ Tetherless lets a Mac on an Android phone's hotspot use the phone's mobile data 
 
 | Path    | Responsibility                                                                                                   |
 | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `socks` | Pure Kotlin/JVM SOCKS5 server (RFC 1928, optional RFC 1929): `domain`, `protocol` codecs, `server` relays and `ClientPolicy`. No Android code |
-| `app`   | Android app: foreground `ProxyService` that owns a `Socks5Server`, `HotspotClientPolicy`, state store, Compose screen |
+| `socks` | Pure Kotlin/JVM SOCKS5 server (RFC 1928, optional RFC 1929): `domain` (with the `OutboundNetwork` port), `protocol` codecs, `server` relays, `ClientPolicy`, `Timeouts`. No Android code |
+| `app`   | Android app: foreground `ProxyService` that owns a `Socks5Server`, `CellularNetwork` (the `OutboundNetwork` adapter), `HotspotClientPolicy`, foreground-priority threads, Compose screen |
 | `mac`   | `fold` (on, off, status) renders a sing-box TUN config for the hotspot gateway; `install.sh` links it to `~/bin`  |
 | `config`| detekt rules shared by both Gradle modules                                                                        |
 
 Dependencies point inward: `app` depends on `socks`, and inside `socks` the `server` package depends on `protocol`, which depends on `domain`. `socks` must stay free of Android APIs so it runs under plain JUnit and on the Mac for interop checks.
 
-One TCP request: `Socks5Server` accepts if the `ClientPolicy` allows the client address, `ClientSession` negotiates the configured `Authentication`, reads the request and hands CONNECT to `TcpRelay`, which dials the target and pumps both directions on worker threads. UDP ASSOCIATE goes to `UdpAssociation`, which binds one datagram socket, replies with its address, and lets `UdpRelay` move datagrams until the control connection closes. `UdpRelay` caches resolved destinations and reply headers per association and reuses its packet buffers, because Android caches DNS for only a few seconds.
+One TCP request: `Socks5Server` accepts if the `ClientPolicy` allows the client address, `ClientSession` negotiates the configured `Authentication`, reads the request and hands CONNECT to `TcpRelay`, which dials the target through `OutboundNetwork` (bound socket and resolver) and pumps both directions on worker threads; a shared `IdleClock` closes the pair only when neither direction moved for `Timeouts.idleMillis`. UDP ASSOCIATE goes to `UdpAssociation`, which opens a client-facing datagram socket and a remote-facing one bound through `OutboundNetwork`, replies with the client-facing address, and runs `UdpUpstream` and `UdpDownstream` until the control connection closes. Binding a single socket to cellular would send replies to the hotspot client over cellular, so the two sides stay separate. Both cache per association (resolved destinations, reply headers) and reuse packet buffers, because Android caches DNS for only a few seconds.
 
 ## Commands
 

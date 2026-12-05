@@ -1,10 +1,13 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
 import io.github.seeeeeeong.tetherless.socks.domain.Endpoint
+import io.github.seeeeeeong.tetherless.socks.domain.OutboundNetwork
 import io.github.seeeeeeong.tetherless.socks.protocol.ReplyCode
 import io.github.seeeeeeong.tetherless.socks.protocol.SocksWriter
 import java.io.Closeable
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
@@ -17,16 +20,18 @@ import java.util.concurrent.FutureTask
 internal class TcpRelay(
     private val client: Socket,
     private val writer: SocksWriter,
-    private val workers: Executor,
-    private val connectTimeoutMillis: Int,
-    private val track: (Closeable) -> Unit,
+    private val context: Context,
 ) {
+    private val idle = IdleClock(context.timeouts.idleMillis)
+
     fun relay(endpoint: Endpoint) {
         val remote = connectOrReject(endpoint) ?: return
-        track(remote)
+        context.track(remote)
         writer.reply(ReplyCode.SUCCEEDED, Endpoint.of(remote.localSocketAddress as InetSocketAddress))
+        client.soTimeout = context.timeouts.idleCheckMillis
+        remote.soTimeout = context.timeouts.idleCheckMillis
         val upstream = FutureTask { pump(from = client, to = remote) }
-        workers.execute(upstream)
+        context.workers.execute(upstream)
         pump(from = remote, to = client)
         upstream.get()
     }
@@ -36,7 +41,8 @@ internal class TcpRelay(
         return try {
             socket.tcpNoDelay = true
             socket.keepAlive = true
-            socket.connect(endpoint.resolve(), connectTimeoutMillis)
+            context.network.bind(socket)
+            socket.connect(endpoint.resolve(context.network), context.timeouts.connectMillis)
             socket
         } catch (failure: IOException) {
             socket.close()
@@ -54,11 +60,46 @@ internal class TcpRelay(
         }
 
     private fun pump(from: Socket, to: Socket) {
-        runCatching { from.getInputStream().copyTo(to.getOutputStream(), BUFFER_SIZE) }
+        runCatching { transfer(from.getInputStream(), to.getOutputStream()) }
         runCatching { to.shutdownOutput() }
     }
 
+    private fun transfer(input: InputStream, output: OutputStream) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (true) {
+            val count = readUnlessIdle(input, buffer)
+            if (count == END_OF_STREAM) return
+            output.write(buffer, 0, count)
+            idle.touch()
+        }
+    }
+
+    private fun readUnlessIdle(input: InputStream, buffer: ByteArray): Int {
+        var count = readWithinCheck(input, buffer)
+        while (count == null) {
+            if (idle.expired()) throw SocketTimeoutException("Idle for ${context.timeouts.idleMillis} ms")
+            count = readWithinCheck(input, buffer)
+        }
+        idle.touch()
+        return count
+    }
+
+    private fun readWithinCheck(input: InputStream, buffer: ByteArray): Int? =
+        try {
+            input.read(buffer)
+        } catch (expected: SocketTimeoutException) {
+            null
+        }
+
+    class Context(
+        val workers: Executor,
+        val network: OutboundNetwork,
+        val timeouts: Timeouts,
+        val track: (Closeable) -> Unit,
+    )
+
     private companion object {
         const val BUFFER_SIZE = 64 * 1024
+        const val END_OF_STREAM = -1
     }
 }
