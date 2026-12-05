@@ -1,12 +1,11 @@
 package io.github.seeeeeeong.tetherless.socks.protocol
 
 import io.github.seeeeeeong.tetherless.socks.domain.Endpoint
+import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.OutputStream
 
-internal class SocksWriter(stream: OutputStream) {
-    private val output = DataOutputStream(stream)
-
+internal class SocksWriter(private val stream: OutputStream) {
     fun selectMethod(method: Int) =
         send {
             writeByte(Socks5.VERSION)
@@ -28,7 +27,13 @@ internal class SocksWriter(stream: OutputStream) {
         }
 
     private inline fun send(block: DataOutputStream.() -> Unit) {
-        output.block()
-        output.flush()
+        val message = ByteArrayOutputStream(MESSAGE_CAPACITY)
+        DataOutputStream(message).block()
+        stream.write(message.toByteArray())
+        stream.flush()
+    }
+
+    private companion object {
+        const val MESSAGE_CAPACITY = 32
     }
 }

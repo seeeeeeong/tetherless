@@ -36,7 +36,7 @@ class Socks5Server(private val config: ServerConfig) : Closeable {
         }
     }
 
-    private fun acceptOrNull(): Socket? = runCatching { serverSocket.accept() }.getOrNull()
+    private fun acceptOrNull(): Socket? = runCatching { serverSocket.accept().apply { tcpNoDelay = true } }.getOrNull()
 
     private fun serve(session: ClientSession) {
         sessions += session

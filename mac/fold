@@ -8,6 +8,7 @@ readonly PID_FILE="$RUN_DIR/sing-box.pid"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
 readonly TAILNET_RANGES='"100.64.0.0/10", "fd7a:115c:a1e0::/48"'
+readonly REMOTE_DNS=1.1.1.1
 
 die() {
   echo "fold: $*" >&2
@@ -58,21 +59,46 @@ write_sing_box_config() {
   cat >"$SING_BOX_CONFIG" <<JSON
 {
   "log": { "level": "warn" },
+  "dns": {
+    "servers": [
+      { "type": "tcp", "tag": "remote", "server": "$REMOTE_DNS", "detour": "phone" },
+      { "type": "fakeip", "tag": "fake", "inet4_range": "198.18.0.0/15" }
+    ],
+    "rules": [{ "query_type": ["A", "AAAA"], "action": "route", "server": "fake" }],
+    "final": "remote",
+    "strategy": "ipv4_only"
+  },
   "inbounds": [{
     "type": "tun",
     "address": ["172.19.0.1/30"],
     "auto_route": true,
-    "route_exclude_address": ["$server/32", $TAILNET_RANGES]
+    "strict_route": true,
+    "stack": "mixed",
+    "mtu": 1500,
+    "route_exclude_address": [$TAILNET_RANGES]
   }],
-  "outbounds": [{
-    "type": "socks",
-    "tag": "phone",
-    "server": "$server",
-    "server_port": $PROXY_PORT,
-    "username": "$PROXY_USERNAME",
-    "password": "$PROXY_PASSWORD"
-  }],
-  "route": { "auto_detect_interface": true, "final": "phone" }
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "phone",
+      "server": "$server",
+      "server_port": $PROXY_PORT,
+      "username": "$PROXY_USERNAME",
+      "password": "$PROXY_PASSWORD"
+    },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rules": [
+      { "action": "sniff" },
+      { "protocol": "dns", "action": "hijack-dns" },
+      { "network": "udp", "port": 443, "action": "reject" },
+      { "ip_is_private": true, "outbound": "direct" }
+    ],
+    "final": "phone",
+    "auto_detect_interface": true,
+    "default_domain_resolver": "remote"
+  }
 }
 JSON
   chmod 600 "$SING_BOX_CONFIG"
@@ -90,8 +116,20 @@ start_sing_box() {
   }
 }
 
+other_tunnels() {
+  pgrep -f 'sing-box run' | grep -vx "$(pid || true)" || true
+}
+
+flush_dns_cache() {
+  sudo dscacheutil -flushcache
+  sudo killall -HUP mDNSResponder
+}
+
 cmd_on() {
   is_running && die "already on. Run fold off first."
+  local others
+  others=$(other_tunnels | xargs)
+  [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
   load_env
   local server binary
   server=$(gateway)
@@ -112,6 +150,7 @@ cmd_off() {
   sudo kill "$(pid)"
   while is_running; do sleep 0.2; done
   sudo rm -f "$PID_FILE"
+  flush_dns_cache
   echo "fold: off"
 }
 
