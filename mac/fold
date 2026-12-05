@@ -7,6 +7,9 @@ readonly RUN_DIR="$CONFIG_DIR/run"
 readonly PID_FILE="$RUN_DIR/sing-box.pid"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
+readonly DNS_BACKUP="$RUN_DIR/dns-servers"
+readonly WIFI_SERVICE=Wi-Fi
+readonly TUNNEL_DNS=172.19.0.2
 readonly TAILNET_RANGES='"100.64.0.0/10", "fd7a:115c:a1e0::/48"'
 readonly REMOTE_DNS=1.1.1.1
 
@@ -125,6 +128,24 @@ flush_dns_cache() {
   sudo killall -HUP mDNSResponder
 }
 
+point_dns_to_tunnel() {
+  if [[ ! -f $DNS_BACKUP ]]; then
+    networksetup -getdnsservers "$WIFI_SERVICE" | grep -E '^[0-9a-fA-F.:]+$' >"$DNS_BACKUP" || true
+  fi
+  sudo networksetup -setdnsservers "$WIFI_SERVICE" "$TUNNEL_DNS"
+}
+
+restore_dns() {
+  [[ -f $DNS_BACKUP ]] || return 0
+  local servers
+  read -r -a servers <<<"$(tr '\n' ' ' <"$DNS_BACKUP")"
+  if [[ ${#servers[@]} -eq 0 ]]; then
+    servers=(Empty)
+  fi
+  sudo networksetup -setdnsservers "$WIFI_SERVICE" "${servers[@]}"
+  rm -f "$DNS_BACKUP"
+}
+
 cmd_on() {
   is_running && die "already on. Run fold off first."
   local others
@@ -138,15 +159,19 @@ cmd_on() {
   binary=$(sing_box_path)
   write_sing_box_config "$server"
   start_sing_box "$binary"
+  point_dns_to_tunnel
+  flush_dns_cache
   echo "fold: on, all traffic goes through $server:$PROXY_PORT"
 }
 
 cmd_off() {
   if ! is_running; then
     sudo rm -f "$PID_FILE"
+    restore_dns
     echo "fold: already off"
     return
   fi
+  restore_dns
   sudo kill "$(pid)"
   while is_running; do sleep 0.2; done
   sudo rm -f "$PID_FILE"

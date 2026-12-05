@@ -37,7 +37,7 @@ Whether a carrier bills this as regular data depends on how it classifies traffi
 
 ## Limits
 
-- The tunnel answers DNS itself with DNS over HTTPS to 1.1.1.1 through the phone, because the Mac's resolver stops working once the TUN takes the default route. Some carriers drop plain UDP DNS to 1.1.1.1, so DoH over TCP is used.
+- `fold on` points the Wi-Fi DNS at 172.19.0.2 inside the TUN, where sing-box answers with fakeip and the phone resolves the real name. Left alone, macOS asks the hotspot's resolver, which is tethering traffic: on a plan without tethering data every new lookup waits seconds for a timeout. `fold off` restores the previous DNS servers.
 - QUIC (UDP 443) is rejected so browsers fall back to TCP. Other UDP, such as games and STUN, goes through the proxy.
 - Private addresses, including the hotspot gateway, bypass the proxy.
 - The TUN uses MTU 1500. sing-box's default of 65535 cut bulk downloads to about a fifth of the proxy's speed on macOS, and stalled some of them.
