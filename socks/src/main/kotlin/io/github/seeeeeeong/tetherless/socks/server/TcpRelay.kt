@@ -59,6 +59,6 @@ internal class TcpRelay(
     }
 
     private companion object {
-        const val BUFFER_SIZE = 32 * 1024
+        const val BUFFER_SIZE = 64 * 1024
     }
 }

@@ -12,7 +12,7 @@ Whether a carrier bills this as regular data depends on how it classifies traffi
 
 ## Setup
 
-1. Copy `tetherless.properties.example` to `tetherless.properties` and set the port, username and password. The file is ignored by git; the app and the Mac script both read it.
+1. Copy `tetherless.properties.example` to `tetherless.properties` and set the port. The file is ignored by git; the app and the Mac script both read it.
 2. Build the app and install it on the phone (sideload, signed with the local debug key):
 
    ```bash
@@ -38,8 +38,8 @@ Whether a carrier bills this as regular data depends on how it classifies traffi
 ## Limits
 
 - `fold on` points the Wi-Fi DNS at 172.19.0.2 inside the TUN, where sing-box answers with fakeip and the phone resolves the real name. Left alone, macOS asks the hotspot's resolver, which is tethering traffic: on a plan without tethering data every new lookup waits seconds for a timeout. `fold off` restores the previous DNS servers.
-- QUIC (UDP 443) is rejected so browsers fall back to TCP. Other UDP, such as games and STUN, goes through the proxy.
+- UDP, including QUIC (HTTP/3), goes through the proxy. The relay resolves each destination once per association and reuses its buffers.
 - Private addresses, including the hotspot gateway, bypass the proxy.
 - The TUN uses MTU 1500. sing-box's default of 65535 cut bulk downloads to about a fifth of the proxy's speed on macOS, and stalled some of them.
-- The SOCKS5 server supports CONNECT and UDP ASSOCIATE with username and password authentication. BIND and fragmented UDP are not supported.
-- The proxy listens on every interface of the phone, so anyone who knows the hotspot password and the proxy credentials can use it.
+- The SOCKS5 server supports CONNECT and UDP ASSOCIATE. BIND and fragmented UDP are not supported. The library can require a username and password, but the app runs without one: each new connection saves a round trip over the hotspot.
+- Without authentication, the app listens on IPv4 only and accepts clients from the subnets of the phone's local interfaces (the hotspot), so mobile and Tailscale peers are refused and only devices that know the hotspot password can use it. If Android hides the interface list, it falls back to any private IPv4 client, which still refuses Tailscale and IPv6.

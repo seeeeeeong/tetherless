@@ -17,6 +17,8 @@ internal class UdpAssociation(
 ) {
     fun relay() {
         val socket = DatagramSocket(InetSocketAddress(0))
+        socket.receiveBufferSize = SOCKET_BUFFER_SIZE
+        socket.sendBufferSize = SOCKET_BUFFER_SIZE
         track(socket)
         writer.reply(ReplyCode.SUCCEEDED, Endpoint.of(control.localAddress, socket.localPort))
         workers.execute(UdpRelay(socket, control.inetAddress)::run)
@@ -33,5 +35,6 @@ internal class UdpAssociation(
 
     private companion object {
         const val END_OF_STREAM = -1
+        const val SOCKET_BUFFER_SIZE = 2 * 1024 * 1024
     }
 }

@@ -30,8 +30,7 @@ env_value() {
 load_env() {
   [[ -f $ENV_FILE ]] || die "missing $ENV_FILE. Run mac/install.sh in the tetherless repo."
   PROXY_PORT=$(env_value PROXY_PORT)
-  PROXY_USERNAME=$(env_value PROXY_USERNAME)
-  PROXY_PASSWORD=$(env_value PROXY_PASSWORD)
+  [[ -n $PROXY_PORT ]] || die "PROXY_PORT is missing in $ENV_FILE. Run mac/install.sh again."
 }
 
 wifi_device() {
@@ -85,9 +84,7 @@ write_sing_box_config() {
       "type": "socks",
       "tag": "phone",
       "server": "$server",
-      "server_port": $PROXY_PORT,
-      "username": "$PROXY_USERNAME",
-      "password": "$PROXY_PASSWORD"
+      "server_port": $PROXY_PORT
     },
     { "type": "direct", "tag": "direct" }
   ],
@@ -95,7 +92,6 @@ write_sing_box_config() {
     "rules": [
       { "action": "sniff" },
       { "protocol": "dns", "action": "hijack-dns" },
-      { "network": "udp", "port": 443, "action": "reject" },
       { "ip_is_private": true, "outbound": "direct" }
     ],
     "final": "phone",

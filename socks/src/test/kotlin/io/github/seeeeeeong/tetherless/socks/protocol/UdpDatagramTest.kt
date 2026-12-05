@@ -16,7 +16,7 @@ class UdpDatagramTest {
         val decoded = requireNotNull(UdpDatagram.decode(encoded, encoded.size))
 
         assertEquals(datagram.endpoint, decoded.endpoint)
-        assertArrayEquals(datagram.payload, decoded.payload)
+        assertArrayEquals(datagram.payloadBytes(), decoded.payloadBytes())
     }
 
     @Test

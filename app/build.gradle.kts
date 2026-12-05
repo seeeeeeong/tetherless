@@ -25,11 +25,9 @@ android {
         applicationId = "io.github.seeeeeeong.tetherless"
         minSdk = 31
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
         buildConfigField("int", "PROXY_PORT", proxyProperty("proxy.port"))
-        buildConfigField("String", "PROXY_USERNAME", "\"${proxyProperty("proxy.username")}\"")
-        buildConfigField("String", "PROXY_PASSWORD", "\"${proxyProperty("proxy.password")}\"")
     }
 
     buildTypes {

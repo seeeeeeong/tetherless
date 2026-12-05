@@ -9,7 +9,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.seeeeeeong.tetherless.app.BuildConfig
-import io.github.seeeeeeong.tetherless.socks.domain.Credentials
+import io.github.seeeeeeong.tetherless.app.network.HotspotClientPolicy
 import io.github.seeeeeeong.tetherless.socks.server.ServerConfig
 import io.github.seeeeeeong.tetherless.socks.server.Socks5Server
 
@@ -61,7 +61,7 @@ class ProxyService : Service() {
     private fun serverConfig() =
         ServerConfig(
             port = BuildConfig.PROXY_PORT,
-            credentials = Credentials(BuildConfig.PROXY_USERNAME, BuildConfig.PROXY_PASSWORD),
+            clientPolicy = HotspotClientPolicy,
         )
 
     private fun acquireWakeLock() {

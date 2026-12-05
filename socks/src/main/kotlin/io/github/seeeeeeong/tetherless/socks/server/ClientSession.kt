@@ -1,5 +1,7 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
+import io.github.seeeeeeong.tetherless.socks.domain.Authentication
+import io.github.seeeeeeong.tetherless.socks.domain.Credentials
 import io.github.seeeeeeong.tetherless.socks.protocol.Command
 import io.github.seeeeeeong.tetherless.socks.protocol.ProtocolException
 import io.github.seeeeeeong.tetherless.socks.protocol.ReplyCode
@@ -41,12 +43,22 @@ internal class ClientSession(
     }
 
     private fun authenticate(): Boolean {
-        if (Socks5.METHOD_USERNAME_PASSWORD !in reader.readMethods()) {
-            writer.selectMethod(Socks5.METHOD_NONE_ACCEPTABLE)
-            return false
+        val offered = reader.readMethods()
+        return when (val authentication = config.authentication) {
+            Authentication.None -> select(Socks5.METHOD_NO_AUTHENTICATION, offered)
+            is Authentication.UsernamePassword ->
+                select(Socks5.METHOD_USERNAME_PASSWORD, offered) && verify(authentication.credentials)
         }
-        writer.selectMethod(Socks5.METHOD_USERNAME_PASSWORD)
-        val accepted = config.credentials.accepts(reader.readCredentials())
+    }
+
+    private fun select(method: Int, offered: Set<Int>): Boolean {
+        val accepted = method in offered
+        writer.selectMethod(if (accepted) method else Socks5.METHOD_NONE_ACCEPTABLE)
+        return accepted
+    }
+
+    private fun verify(expected: Credentials): Boolean {
+        val accepted = expected.accepts(reader.readCredentials())
         writer.authResult(accepted)
         return accepted
     }

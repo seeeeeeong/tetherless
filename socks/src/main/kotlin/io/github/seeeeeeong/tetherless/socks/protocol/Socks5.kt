@@ -3,6 +3,7 @@ package io.github.seeeeeeong.tetherless.socks.protocol
 internal object Socks5 {
     const val VERSION = 0x05
     const val AUTH_VERSION = 0x01
+    const val METHOD_NO_AUTHENTICATION = 0x00
     const val METHOD_USERNAME_PASSWORD = 0x02
     const val METHOD_NONE_ACCEPTABLE = 0xFF
     const val AUTH_SUCCEEDED = 0x00

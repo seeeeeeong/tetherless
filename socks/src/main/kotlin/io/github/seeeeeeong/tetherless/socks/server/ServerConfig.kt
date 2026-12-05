@@ -1,13 +1,13 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
-import io.github.seeeeeeong.tetherless.socks.domain.Credentials
+import io.github.seeeeeeong.tetherless.socks.domain.Authentication
 import java.net.InetAddress
-import java.net.InetSocketAddress
 
 data class ServerConfig(
     val port: Int,
-    val credentials: Credentials,
-    val bindAddress: InetAddress = InetSocketAddress(0).address,
+    val authentication: Authentication = Authentication.None,
+    val bindAddress: InetAddress = InetAddress.getByName("0.0.0.0"),
+    val clientPolicy: ClientPolicy = ClientPolicy.ANY,
     val connectTimeoutMillis: Int = DEFAULT_CONNECT_TIMEOUT_MILLIS,
 ) {
     private companion object {

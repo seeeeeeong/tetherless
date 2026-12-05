@@ -1,5 +1,6 @@
 package io.github.seeeeeeong.tetherless.socks.server
 
+import io.github.seeeeeeong.tetherless.socks.domain.Authentication
 import io.github.seeeeeeong.tetherless.socks.domain.Credentials
 import io.github.seeeeeeong.tetherless.socks.domain.Endpoint
 import io.github.seeeeeeong.tetherless.socks.domain.Host
@@ -29,7 +30,7 @@ class Socks5ServerTest {
         val config =
             ServerConfig(
                 port = 0,
-                credentials = Credentials(USERNAME, PASSWORD),
+                authentication = Authentication.UsernamePassword(Credentials(USERNAME, PASSWORD)),
                 bindAddress = InetAddress.getLoopbackAddress(),
             )
         server = Socks5Server(config).also(Socks5Server::start)
@@ -102,7 +103,7 @@ class Socks5ServerTest {
 
                     assertEquals(ReplyCode.SUCCEEDED.code, reply.code)
                     assertEquals(echo.address.port, datagram.endpoint.port)
-                    assertArrayEquals("ping".toByteArray(), datagram.payload)
+                    assertArrayEquals("ping".toByteArray(), datagram.payloadBytes())
                 }
             }
         }

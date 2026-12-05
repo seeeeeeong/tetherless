@@ -6,13 +6,7 @@ import java.net.NetworkInterface
 data class LocalAddress(val interfaceName: String, val address: String)
 
 object LocalAddresses {
-    private val excludedPrefixes = listOf("lo", "rmnet", "v4-", "tun", "dummy", "ccmni", "clat")
-
-    fun current(): List<LocalAddress> =
-        runCatching { NetworkInterface.getNetworkInterfaces()?.toList().orEmpty() }
-            .getOrDefault(emptyList())
-            .filter { it.isUp && excludedPrefixes.none(it.name::startsWith) }
-            .flatMap(::ipv4Addresses)
+    fun current(): List<LocalAddress> = LocalInterfaces.lan().flatMap(::ipv4Addresses)
 
     private fun ipv4Addresses(networkInterface: NetworkInterface): List<LocalAddress> =
         networkInterface.inetAddresses.toList()

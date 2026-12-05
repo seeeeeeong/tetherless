@@ -32,7 +32,11 @@ class Socks5Server(private val config: ServerConfig) : Closeable {
     private fun acceptLoop() {
         while (!serverSocket.isClosed) {
             val client = acceptOrNull() ?: return
-            serve(ClientSession(client, config, workers))
+            if (config.clientPolicy.allows(client.inetAddress)) {
+                serve(ClientSession(client, config, workers))
+            } else {
+                client.close()
+            }
         }
     }
 

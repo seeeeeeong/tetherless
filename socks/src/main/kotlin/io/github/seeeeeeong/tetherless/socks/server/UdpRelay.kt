@@ -11,45 +11,55 @@ internal class UdpRelay(
     private val socket: DatagramSocket,
     private val clientAddress: InetAddress,
 ) {
-    @Volatile
+    private val inboundBuffer = ByteArray(MAX_DATAGRAM_SIZE)
+    private val inbound = DatagramPacket(inboundBuffer, inboundBuffer.size)
+    private val outboundBuffer = ByteArray(MAX_DATAGRAM_SIZE + MAX_HEADER_SIZE)
+    private val outbound = DatagramPacket(outboundBuffer, outboundBuffer.size)
+    private val destinations = BoundedCache<Endpoint, InetSocketAddress>(CACHE_CAPACITY)
+    private val headers = BoundedCache<InetSocketAddress, ByteArray>(CACHE_CAPACITY)
     private var clientEndpoint: InetSocketAddress? = null
 
     fun run() {
-        val buffer = ByteArray(MAX_DATAGRAM_SIZE)
-        val packet = DatagramPacket(buffer, buffer.size)
         while (!socket.isClosed) {
-            packet.setData(buffer)
-            if (runCatching { socket.receive(packet) }.isFailure) return
-            runCatching { route(packet) }
+            inbound.setData(inboundBuffer)
+            if (runCatching { socket.receive(inbound) }.isFailure) return
+            runCatching(::route)
         }
     }
 
-    private fun route(packet: DatagramPacket) {
-        val sender = packet.socketAddress as InetSocketAddress
+    private fun route() {
+        val sender = inbound.socketAddress as InetSocketAddress
         if (isFromClient(sender)) {
             clientEndpoint = sender
-            forwardToRemote(packet)
+            forwardToRemote()
         } else {
-            forwardToClient(packet, sender)
+            forwardToClient(sender)
         }
     }
 
     private fun isFromClient(sender: InetSocketAddress): Boolean =
         clientEndpoint?.let { it == sender } ?: (sender.address == clientAddress)
 
-    private fun forwardToRemote(packet: DatagramPacket) {
-        val datagram = UdpDatagram.decode(packet.data, packet.length) ?: return
-        socket.send(DatagramPacket(datagram.payload, datagram.payload.size, datagram.endpoint.resolve()))
+    private fun forwardToRemote() {
+        val datagram = UdpDatagram.decode(inbound.data, inbound.length) ?: return
+        outbound.setData(datagram.payload, datagram.offset, datagram.length)
+        outbound.socketAddress = destinations.getOrPut(datagram.endpoint, datagram.endpoint::resolve)
+        socket.send(outbound)
     }
 
-    private fun forwardToClient(packet: DatagramPacket, sender: InetSocketAddress) {
+    private fun forwardToClient(sender: InetSocketAddress) {
         val client = clientEndpoint ?: return
-        val payload = packet.data.copyOfRange(packet.offset, packet.offset + packet.length)
-        val encoded = UdpDatagram(Endpoint.of(sender), payload).encode()
-        socket.send(DatagramPacket(encoded, encoded.size, client))
+        val header = headers.getOrPut(sender) { UdpDatagram.header(Endpoint.of(sender)) }
+        System.arraycopy(header, 0, outboundBuffer, 0, header.size)
+        System.arraycopy(inbound.data, inbound.offset, outboundBuffer, header.size, inbound.length)
+        outbound.setData(outboundBuffer, 0, header.size + inbound.length)
+        outbound.socketAddress = client
+        socket.send(outbound)
     }
 
     private companion object {
         const val MAX_DATAGRAM_SIZE = 65_535
+        const val MAX_HEADER_SIZE = 262
+        const val CACHE_CAPACITY = 256
     }
 }

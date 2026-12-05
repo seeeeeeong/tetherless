@@ -24,8 +24,7 @@ command -v sing-box >/dev/null || die "sing-box not found. Run: brew install sin
 
 mkdir -p "$CONFIG_DIR" "$BIN_DIR"
 umask 077
-printf 'PROXY_PORT=%s\nPROXY_USERNAME=%s\nPROXY_PASSWORD=%s\n' \
-  "$(property proxy.port)" "$(property proxy.username)" "$(property proxy.password)" >"$CONFIG_DIR/proxy.env"
+printf 'PROXY_PORT=%s\n' "$(property proxy.port)" >"$CONFIG_DIR/proxy.env"
 ln -sf "$REPO_DIR/mac/fold" "$BIN_DIR/fold"
 
 echo "installed: $BIN_DIR/fold, $CONFIG_DIR/proxy.env"

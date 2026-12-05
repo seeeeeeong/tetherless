@@ -40,6 +40,8 @@ class SocksTestClient(port: Int) : Closeable {
         return Reply(code, EndpointCodec.read(input))
     }
 
+    fun anonymous(): SocksTestClient = apply { check(greet(0) == 0) }
+
     fun authenticated(username: String = USERNAME, password: String = PASSWORD): SocksTestClient = apply {
         check(greet(2) == 2)
         check(login(username, password) == 0)
