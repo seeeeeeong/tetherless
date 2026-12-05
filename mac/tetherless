@@ -1,44 +1,88 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+readonly VERSION=0.4.0
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
-readonly ENV_FILE="$CONFIG_DIR/proxy.env"
+readonly CONFIG_FILE="$CONFIG_DIR/config"
 readonly RUN_DIR="$CONFIG_DIR/run"
 readonly PID_FILE="$RUN_DIR/sing-box.pid"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
 readonly DNS_BACKUP="$RUN_DIR/dns-servers"
-readonly WIFI_SERVICE=Wi-Fi
 readonly TUNNEL_DNS=172.19.0.2
-readonly TAILNET_RANGES='"100.64.0.0/10", "fd7a:115c:a1e0::/48"'
-readonly REMOTE_DNS=1.1.1.1
+
+PROXY_PORT=1080
+PROXY_HOST=
+REMOTE_DNS=1.1.1.1
+BYPASS_ROUTES="100.64.0.0/10 fd7a:115c:a1e0::/48"
 
 die() {
-  echo "fold: $*" >&2
+  echo "tetherless: $*" >&2
   exit 1
 }
 
 usage() {
-  echo "usage: fold on|off|status" >&2
+  cat >&2 <<USAGE
+usage: tetherless on|off|status|version
+
+  on       route all traffic through the Tetherless app on the phone
+  off      stop routing and restore the Wi-Fi DNS servers
+  status   show whether the tunnel is running
+
+Settings are read from $CONFIG_FILE (see config.example).
+USAGE
   exit 2
 }
 
-env_value() {
-  sed -n "s/^$1=//p" "$ENV_FILE"
+config_has() {
+  [[ -f $CONFIG_FILE ]] && grep -q "^$1=" "$CONFIG_FILE"
 }
 
-load_env() {
-  [[ -f $ENV_FILE ]] || die "missing $ENV_FILE. Run mac/install.sh in the tetherless repo."
-  PROXY_PORT=$(env_value PROXY_PORT)
-  [[ -n $PROXY_PORT ]] || die "PROXY_PORT is missing in $ENV_FILE. Run mac/install.sh again."
+config_value() {
+  sed -n "s/^$1=//p" "$CONFIG_FILE" | tail -n 1
+}
+
+load_config() {
+  local key
+  for key in PROXY_PORT PROXY_HOST REMOTE_DNS BYPASS_ROUTES; do
+    if config_has "$key"; then
+      printf -v "$key" '%s' "$(config_value "$key")"
+    fi
+  done
+  [[ $PROXY_PORT =~ ^[0-9]+$ ]] || die "PROXY_PORT in $CONFIG_FILE is not a number: $PROXY_PORT"
+  [[ -n $REMOTE_DNS ]] || die "REMOTE_DNS in $CONFIG_FILE is empty"
 }
 
 wifi_device() {
   networksetup -listallhardwareports | awk '/Hardware Port: Wi-Fi/ { getline; print $2 }'
 }
 
+wifi_service() {
+  networksetup -listnetworkserviceorder |
+    awk -v device="$(wifi_device)" '
+      /^\([0-9]+\) / { sub(/^\([0-9]+\) /, ""); name = $0; next }
+      index($0, "Device: " device ")") { print name; exit }'
+}
+
 gateway() {
   ipconfig getoption "$(wifi_device)" router 2>/dev/null || true
+}
+
+proxy_host() {
+  if [[ -n $PROXY_HOST ]]; then
+    echo "$PROXY_HOST"
+  else
+    gateway
+  fi
+}
+
+json_list() {
+  local items=() item joined=""
+  read -r -a items <<<"$1"
+  for item in "${items[@]}"; do
+    joined+="${joined:+, }\"$item\""
+  done
+  echo "$joined"
 }
 
 pid() {
@@ -77,7 +121,7 @@ write_sing_box_config() {
     "strict_route": true,
     "stack": "mixed",
     "mtu": 1500,
-    "route_exclude_address": [$TAILNET_RANGES]
+    "route_exclude_address": [$(json_list "$BYPASS_ROUTES")]
   }],
   "outbounds": [
     {
@@ -125,10 +169,12 @@ flush_dns_cache() {
 }
 
 point_dns_to_tunnel() {
+  local service
+  service=$(wifi_service)
   if [[ ! -f $DNS_BACKUP ]]; then
-    networksetup -getdnsservers "$WIFI_SERVICE" | grep -E '^[0-9a-fA-F.:]+$' >"$DNS_BACKUP" || true
+    networksetup -getdnsservers "$service" | grep -E '^[0-9a-fA-F.:]+$' >"$DNS_BACKUP" || true
   fi
-  sudo networksetup -setdnsservers "$WIFI_SERVICE" "$TUNNEL_DNS"
+  sudo networksetup -setdnsservers "$service" "$TUNNEL_DNS"
 }
 
 restore_dns() {
@@ -138,33 +184,33 @@ restore_dns() {
   if [[ ${#servers[@]} -eq 0 ]]; then
     servers=(Empty)
   fi
-  sudo networksetup -setdnsservers "$WIFI_SERVICE" "${servers[@]}"
+  sudo networksetup -setdnsservers "$(wifi_service)" "${servers[@]}"
   rm -f "$DNS_BACKUP"
 }
 
 cmd_on() {
-  is_running && die "already on. Run fold off first."
+  is_running && die "already on. Run tetherless off first."
   local others
   others=$(other_tunnels | xargs)
   [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
-  load_env
+  load_config
   local server binary
-  server=$(gateway)
-  [[ -n $server ]] || die "Wi-Fi has no gateway. Join the phone hotspot first."
+  server=$(proxy_host)
+  [[ -n $server ]] || die "Wi-Fi has no gateway. Join the phone's hotspot first."
   nc -z -G 3 "$server" "$PROXY_PORT" 2>/dev/null || die "no proxy at $server:$PROXY_PORT. Tap Start in the Tetherless app."
   binary=$(sing_box_path)
   write_sing_box_config "$server"
   start_sing_box "$binary"
   point_dns_to_tunnel
   flush_dns_cache
-  echo "fold: on, all traffic goes through $server:$PROXY_PORT"
+  echo "tetherless: on, all traffic goes through $server:$PROXY_PORT"
 }
 
 cmd_off() {
   if ! is_running; then
     sudo rm -f "$PID_FILE"
     restore_dns
-    echo "fold: already off"
+    echo "tetherless: already off"
     return
   fi
   restore_dns
@@ -172,14 +218,14 @@ cmd_off() {
   while is_running; do sleep 0.2; done
   sudo rm -f "$PID_FILE"
   flush_dns_cache
-  echo "fold: off"
+  echo "tetherless: off"
 }
 
 cmd_status() {
   if is_running; then
-    echo "fold: on (pid $(pid), gateway $(gateway))"
+    echo "tetherless: on (pid $(pid), gateway $(gateway))"
   else
-    echo "fold: off"
+    echo "tetherless: off"
   fi
 }
 
@@ -189,6 +235,7 @@ main() {
     on) cmd_on ;;
     off) cmd_off ;;
     status) cmd_status ;;
+    version) echo "tetherless $VERSION" ;;
     *) usage ;;
   esac
 }

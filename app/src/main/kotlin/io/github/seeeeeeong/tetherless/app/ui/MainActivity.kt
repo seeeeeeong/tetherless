@@ -15,26 +15,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.seeeeeeong.tetherless.app.proxy.ProxyService
 import io.github.seeeeeeong.tetherless.app.proxy.ProxyState
 import io.github.seeeeeeong.tetherless.app.proxy.ProxyStateStore
+import io.github.seeeeeeong.tetherless.app.settings.ProxySettings
 import io.github.seeeeeeong.tetherless.app.system.BatteryOptimization
 
 class MainActivity : ComponentActivity() {
+    private val settings by lazy { ProxySettings(this) }
     private var batteryExempt by mutableStateOf(true)
+    private var portText by mutableStateOf("")
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { ProxyService.start(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        portText = settings.port.toString()
         enableEdgeToEdge()
         setContent {
-            val state by ProxyStateStore.state.collectAsStateWithLifecycle()
+            val proxy by ProxyStateStore.state.collectAsStateWithLifecycle()
             TetherlessTheme {
                 ProxyScreen(
-                    state = state,
-                    batteryExempt = batteryExempt,
+                    state = ProxyScreenState(proxy, batteryExempt, portText),
                     actions =
                         ProxyScreenActions(
-                            onToggle = { toggle(state) },
+                            onToggle = { toggle(proxy) },
+                            onPortChange = ::changePort,
                             onRequestBatteryExemption = { BatteryOptimization.requestExemption(this) },
                         ),
                 )
@@ -47,9 +51,15 @@ class MainActivity : ComponentActivity() {
         batteryExempt = BatteryOptimization.isExempt(this)
     }
 
+    private fun changePort(text: String) {
+        portText = text.filter(Char::isDigit).take(PORT_DIGITS)
+        portText.toIntOrNull()?.takeIf(ProxySettings::isValidPort)?.let { settings.port = it }
+    }
+
     private fun toggle(state: ProxyState) {
         when {
             state is ProxyState.Running -> ProxyService.stop(this)
+            !ProxySettings.isValidPort(portText.toIntOrNull()) -> Unit
             hasNotificationPermission() -> ProxyService.start(this)
             else -> notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -58,4 +68,8 @@ class MainActivity : ComponentActivity() {
     private fun hasNotificationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
+
+    private companion object {
+        const val PORT_DIGITS = 5
+    }
 }

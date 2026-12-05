@@ -1,0 +1,13 @@
+# Copy to ~/.config/tetherless/config and edit. Every key is optional.
+
+# Port shown in the Tetherless app.
+PROXY_PORT=1080
+
+# Address of the phone. Empty means the Wi-Fi gateway, which is the phone on its hotspot.
+PROXY_HOST=
+
+# DNS server the phone queries for names that are not answered with fake IPs.
+REMOTE_DNS=1.1.1.1
+
+# Space separated ranges that bypass the tunnel. The defaults keep Tailscale working.
+BYPASS_ROUTES=100.64.0.0/10 fd7a:115c:a1e0::/48

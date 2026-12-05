@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Tetherless</string>
-    <string name="status_stopped">꺼짐</string>
-    <string name="status_running">켜짐 · 포트 %1$d</string>
-    <string name="status_failed">시작 실패 · %1$s</string>
-    <string name="action_start">시작</string>
-    <string name="action_stop">중지</string>
-    <string name="addresses_title">이 폰의 주소</string>
-    <string name="addresses_empty">핫스팟을 켜면 표시됩니다</string>
-    <string name="guide">핫스팟을 켜고 맥을 연결한 뒤 맥에서 fold on</string>
-    <string name="battery_exemption">배터리 최적화 제외</string>
-    <string name="battery_exemption_hint">꺼 두면 화면이 꺼질 때 프록시가 멈출 수 있습니다</string>
-    <string name="notification_channel">프록시</string>
-    <string name="notification_title">Tetherless 실행 중</string>
-    <string name="notification_text">포트 %1$d에서 핫스팟 기기를 받는 중</string>
+    <string name="app_name" translatable="false">Tetherless</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_running">Running on port %1$d</string>
+    <string name="status_failed">Could not start: %1$s</string>
+    <string name="action_start">Start</string>
+    <string name="action_stop">Stop</string>
+    <string name="port_label">Port</string>
+    <string name="port_invalid">Use a port from %1$d to %2$d</string>
+    <string name="addresses_title">This phone\'s addresses</string>
+    <string name="addresses_empty">Turn on the hotspot to see them</string>
+    <string name="guide">Turn on the hotspot, join it from your Mac, then run tetherless on</string>
+    <string name="battery_exemption">Exempt from battery optimization</string>
+    <string name="battery_exemption_hint">Without it, the proxy may stop when the screen turns off</string>
+    <string name="notification_channel">Proxy</string>
+    <string name="notification_title">Tetherless is running</string>
+    <string name="notification_text">Serving hotspot devices on port %1$d</string>
 </resources>

@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationCompat
-import io.github.seeeeeeong.tetherless.app.BuildConfig
 import io.github.seeeeeeong.tetherless.app.R
 
 internal object ProxyNotification {
@@ -15,12 +14,12 @@ internal object ProxyNotification {
     private const val OPEN_REQUEST = 0
     private const val STOP_REQUEST = 1
 
-    fun build(context: Context): Notification {
+    fun build(context: Context, port: Int): Notification {
         ensureChannel(context)
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.notification_title))
-            .setContentText(context.getString(R.string.notification_text, BuildConfig.PROXY_PORT))
+            .setContentText(context.getString(R.string.notification_text, port))
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))

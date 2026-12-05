@@ -1,0 +1,38 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore the signing key
+        run: echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build the signed APK
+        env:
+          TETHERLESS_KEYSTORE: ${{ runner.temp }}/release.jks
+          TETHERLESS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          TETHERLESS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          TETHERLESS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew check :app:assembleRelease
+      - name: Collect release files
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/release/tetherless-release.apk "dist/tetherless-${GITHUB_REF_NAME}.apk"
+          cp mac/tetherless mac/config.example dist/
+          (cd dist && shasum -a 256 * > SHA256SUMS)
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

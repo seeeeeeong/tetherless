@@ -10,11 +10,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,38 +28,48 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.seeeeeeong.tetherless.app.R
 import io.github.seeeeeeong.tetherless.app.network.LocalAddress
 import io.github.seeeeeeong.tetherless.app.network.LocalAddresses
 import io.github.seeeeeeong.tetherless.app.proxy.ProxyState
+import io.github.seeeeeeong.tetherless.app.settings.ProxySettings
 import kotlinx.coroutines.delay
 
 private const val ADDRESS_REFRESH_MILLIS = 3_000L
 
+class ProxyScreenState(
+    val proxy: ProxyState,
+    val batteryExempt: Boolean,
+    val portText: String,
+)
+
 class ProxyScreenActions(
     val onToggle: () -> Unit,
+    val onPortChange: (String) -> Unit,
     val onRequestBatteryExemption: () -> Unit,
 )
 
 @Composable
 fun ProxyScreen(
-    state: ProxyState,
-    batteryExempt: Boolean,
+    state: ProxyScreenState,
     actions: ProxyScreenActions,
 ) {
+    val running = state.proxy is ProxyState.Running
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier.safeDrawingPadding().padding(24.dp),
+            modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-            Text(statusText(state), style = MaterialTheme.typography.titleMedium)
-            ToggleButton(running = state is ProxyState.Running, onToggle = actions.onToggle)
+            Text(statusText(state.proxy), style = MaterialTheme.typography.titleMedium)
+            ToggleButton(running = running, onToggle = actions.onToggle)
+            PortField(text = state.portText, enabled = !running, onChange = actions.onPortChange)
             AddressList(rememberLocalAddresses())
             Text(stringResource(R.string.guide), style = MaterialTheme.typography.bodyMedium)
-            if (!batteryExempt) BatteryExemption(actions.onRequestBatteryExemption)
+            if (!state.batteryExempt) BatteryExemption(actions.onRequestBatteryExemption)
         }
     }
 }
@@ -82,6 +96,24 @@ private fun ToggleButton(running: Boolean, onToggle: () -> Unit) {
             style = MaterialTheme.typography.headlineSmall,
         )
     }
+}
+
+@Composable
+private fun PortField(text: String, enabled: Boolean, onChange: (String) -> Unit) {
+    val valid = ProxySettings.isValidPort(text.toIntOrNull())
+    OutlinedTextField(
+        value = text,
+        onValueChange = onChange,
+        enabled = enabled,
+        singleLine = true,
+        isError = !valid,
+        label = { Text(stringResource(R.string.port_label)) },
+        supportingText = {
+            if (!valid) Text(stringResource(R.string.port_invalid, ProxySettings.MIN_PORT, ProxySettings.MAX_PORT))
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

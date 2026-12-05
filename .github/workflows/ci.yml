@@ -15,6 +15,5 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: cp tetherless.properties.example tetherless.properties
       - run: ./gradlew check :app:assembleRelease
-      - run: shellcheck mac/fold mac/install.sh
+      - run: shellcheck mac/tetherless

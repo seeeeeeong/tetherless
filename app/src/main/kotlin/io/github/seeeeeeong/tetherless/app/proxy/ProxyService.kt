@@ -9,9 +9,9 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import io.github.seeeeeeong.tetherless.app.BuildConfig
 import io.github.seeeeeeong.tetherless.app.network.CellularNetwork
 import io.github.seeeeeeong.tetherless.app.network.HotspotClientPolicy
+import io.github.seeeeeeong.tetherless.app.settings.ProxySettings
 import io.github.seeeeeeong.tetherless.socks.server.ServerConfig
 import io.github.seeeeeeong.tetherless.socks.server.Socks5Server
 
@@ -44,14 +44,15 @@ class ProxyService : Service() {
 
     private fun startProxy() {
         if (server != null) return
+        val port = ProxySettings(this).port
         ServiceCompat.startForeground(
             this,
             ProxyNotification.ID,
-            ProxyNotification.build(this),
+            ProxyNotification.build(this, port),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         val network = CellularNetwork(getSystemService(ConnectivityManager::class.java)).also(CellularNetwork::start)
-        val candidate = Socks5Server(serverConfig(network), ForegroundThreadFactory(THREAD_PREFIX))
+        val candidate = Socks5Server(serverConfig(port, network), ForegroundThreadFactory(THREAD_PREFIX))
         runCatching(candidate::start)
             .onSuccess {
                 server = candidate
@@ -66,9 +67,9 @@ class ProxyService : Service() {
             }
     }
 
-    private fun serverConfig(network: CellularNetwork) =
+    private fun serverConfig(port: Int, network: CellularNetwork) =
         ServerConfig(
-            listen = ServerConfig.anyIpv4(BuildConfig.PROXY_PORT),
+            listen = ServerConfig.anyIpv4(port),
             clientPolicy = HotspotClientPolicy,
             outbound = network,
         )
