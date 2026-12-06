@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Tetherless lets a Mac on an Android phone's hotspot use the phone's mobile data as app traffic instead of tethering. The phone runs a SOCKS5 proxy inside an app; the Mac routes all traffic into it with a sing-box TUN. See `README.md` for the user flow.
+Tetherless lets a Mac (or, experimentally, a Linux machine) on an Android phone's hotspot use the phone's mobile data as app traffic instead of tethering. The phone runs a SOCKS5 proxy inside an app; the computer routes all traffic into it with a sing-box TUN. See `README.md` for the user flow and `docs/how-it-works.md` for the design.
 
 ## Map
 
@@ -8,7 +8,9 @@ Tetherless lets a Mac on an Android phone's hotspot use the phone's mobile data 
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `socks`  | Pure Kotlin/JVM SOCKS5 server (RFC 1928, optional RFC 1929): `domain` (with the `OutboundNetwork` port), `protocol` codecs, `server` relays, `ClientPolicy`, `Timeouts`. No Android code |
 | `app`    | Android app: `MainActivity` starts the proxy when opened; foreground `ProxyService` owns a `ProxySession` (`Socks5Server`, `ControlServer` on port + 1, `CellularNetwork` as the `OutboundNetwork` adapter, `HotspotMonitor` with an `AbsenceTimer` that stops the service after the hotspot is gone for five minutes); `HotspotClientPolicy`, `ProxySettings` (port), Compose screen (design A: power ring, status chips, settings sheet) |
-| `mac`    | `tetherless` (setup, on, off, status, version): `setup` saves the hotspot SSID (password in the keychain) and offers Touch ID for sudo; `on` joins the hotspot, waits for the app, renders a sing-box TUN config and points the Wi-Fi DNS into the tunnel; `off` undoes it, sends `stop` to the app and leaves the hotspot |
+| `cli`    | `tetherless` (setup, on, off, status, version): `setup` saves the hotspot SSID (password in the keychain or keyring) and offers Touch ID for sudo on macOS; `on` joins the hotspot, waits for the app, renders a sing-box TUN config and points DNS into the tunnel; `off` undoes it, sends `stop` to the app and leaves the hotspot. Platform specifics live in `darwin_*` and `linux_*` functions called through `platform` |
+| `packaging/homebrew` | Formula template and `publish.sh`, which the release workflow runs to update `seeeeeeong/homebrew-tap` through the `TAP_DEPLOY_KEY` deploy key |
+| `docs`   | Design write-up |
 | `config` | detekt rules shared by both Gradle modules                                                                                                           |
 
 Dependencies point inward: `app` depends on `socks`, and inside `socks` the `server` package depends on `protocol`, which depends on `domain`. `socks` must stay free of Android APIs so it runs under plain JUnit and on the Mac for interop checks.
@@ -22,7 +24,7 @@ One TCP request: `Socks5Server` accepts if the `ClientPolicy` allows the client 
 ```bash
 make check                        # ./gradlew check (tests, detekt, Android lint) and shellcheck
 ./gradlew :app:assembleRelease    # app/build/outputs/apk/release/tetherless-release.apk
-make install PREFIX=$HOME/.local  # installs mac/tetherless
+make install PREFIX=$HOME/.local  # installs cli/tetherless
 ```
 
 ## Rules

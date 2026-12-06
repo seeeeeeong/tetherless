@@ -16,4 +16,4 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew check :app:assembleRelease
-      - run: shellcheck mac/tetherless
+      - run: shellcheck cli/tetherless packaging/homebrew/publish.sh
