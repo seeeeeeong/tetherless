@@ -4,13 +4,15 @@
 [![release](https://img.shields.io/github/v/release/seeeeeeong/tetherless)](https://github.com/seeeeeeong/tetherless/releases)
 [![license](https://img.shields.io/github/license/seeeeeeong/tetherless)](LICENSE)
 
-Use your Android phone's mobile data on your Mac as the phone's own app traffic, not as tethering. No root on either side.
+**Three steps to put your Mac on your phone's mobile data, without using tethering.**
 
-Tetherless may be useful if:
+| | Where | What happens |
+| --- | --- | --- |
+| 1 | Phone: open Tetherless | The proxy starts. Turn on the hotspot from the app if it is off |
+| 2 | Mac: `tetherless on` | Joins the hotspot, waits for the app, routes all traffic through it |
+| 3 | Mac: `tetherless off` | Restores routing and DNS, stops the app, returns to your usual Wi-Fi |
 
-- your plan has unlimited data but a small or exhausted hotspot allowance,
-- your carrier throttles or blocks tethered traffic,
-- you want every app on the Mac, including the terminal, games and HTTP/3, to work through the phone, not only a browser with a proxy setting.
+Behind the scenes, the phone opens every connection inside the app, so Android books it as the app's data rather than tethering. Every app on the Mac works, including the terminal, games and HTTP/3. No root on either side.
 
 ## How it works
 
@@ -20,13 +22,14 @@ A device on an Android hotspot normally sends packets to the phone's kernel, whi
 Mac apps ─▶ sing-box TUN ─▶ hotspot (local only) ─▶ Tetherless app (SOCKS5) ─▶ cellular ─▶ internet
 ```
 
-- The Android app runs a SOCKS5 server (TCP and UDP) inside its own process. Every outbound connection is opened by the app, bound to the cellular network, so Android counts it as the app's data.
-- On the Mac, the `tetherless` command starts [sing-box](https://sing-box.sagernet.org) with a TUN interface that captures all traffic and sends it to the app. DNS is answered inside the tunnel with fake IPs, and the phone resolves the real names over cellular, because the hotspot's own DNS forwarder is tethering traffic.
+- The Android app runs a SOCKS5 server (TCP and UDP) inside its own process. Every outbound connection is opened by the app and bound to the cellular network, so Android counts it as the app's data.
+- On the Mac, `tetherless` starts [sing-box](https://sing-box.sagernet.org) with a TUN interface that captures all traffic and sends it to the app. DNS is answered inside the tunnel with fake IPs and the phone resolves the real names over cellular, because the hotspot's own DNS forwarder is tethering traffic.
+- A small control port next to the proxy lets `tetherless off` stop the app, and the app stops by itself five minutes after the hotspot goes off.
 
 ## Requirements
 
 - Android 12 or later
-- macOS with [sing-box](https://sing-box.sagernet.org) 1.12 or later (`brew install sing-box`) and administrator rights (the TUN and DNS settings need `sudo`; `tetherless setup` can turn on Touch ID for it)
+- macOS with [sing-box](https://sing-box.sagernet.org) 1.12 or later (`brew install sing-box`) and an administrator account. The tunnel and DNS changes need `sudo`; `tetherless setup` can switch that prompt to Touch ID.
 
 ## Install
 
@@ -43,25 +46,31 @@ chmod +x ~/.local/bin/tetherless
 
 Or from a clone: `make install` (installs to `~/.local/bin`, change it with `PREFIX=`).
 
-## Quick start
+## First-time setup
 
-Once:
-
-1. Install both parts, open the app and allow notifications and the battery optimization exemption (the **Battery** chip).
+1. Open the app and allow notifications. Tap the **Battery** chip to exempt the app from battery optimization, so the proxy keeps running with the screen off.
 2. In the phone's hotspot settings, let the hotspot turn off when no devices are connected.
-3. On the Mac, run `tetherless setup`. It saves the hotspot name, keeps the password in the login keychain and offers Touch ID for `sudo`.
+3. On the Mac, run:
 
-Every time:
+   ```bash
+   tetherless setup
+   ```
 
-1. **Open Tetherless on the phone.** The proxy starts by itself. If the hotspot is off, tap **Turn on hotspot**.
-2. **Run `tetherless on` on the Mac.** It joins the hotspot, waits up to 20 seconds for the app and routes all traffic through it.
-3. **Run `tetherless off` when you are done.** It restores routing and DNS, stops the app on the phone and leaves the hotspot, so the Mac goes back to its usual Wi-Fi. The hotspot then turns itself off.
+   It saves the hotspot name, keeps the password in the login keychain and offers Touch ID for `sudo`.
 
-If you forget step 3 on the Mac, the app stops five minutes after the hotspot goes off. `tetherless status` shows the tunnel and the app. sing-box logs go to `~/.config/tetherless/run/sing-box.log`.
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `tetherless setup` | Saves the hotspot name and password, offers Touch ID for `sudo`. Run it once |
+| `tetherless on` | Joins the hotspot, waits for the app, starts the tunnel and points DNS into it |
+| `tetherless off` | Restores DNS and routing, stops the app, leaves the hotspot |
+| `tetherless status` | Shows the tunnel and the app on the phone |
+| `tetherless version` | Prints the version |
 
 ## Configuration
 
-The app has one setting, the port (default 1080). On the Mac, `tetherless setup` writes `~/.config/tetherless/config`; see [`mac/config.example`](mac/config.example). Every key is optional:
+The app has one setting, the port (default 1080), in the settings sheet. On the Mac, `tetherless setup` writes `~/.config/tetherless/config`; see [`mac/config.example`](mac/config.example). Every key is optional:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -97,11 +106,23 @@ The tunnel adds no measurable latency. Bulk throughput varies with the cellular 
 
 **Why not a VPN app or root?** An Android VPN only captures the phone's own traffic, not hotspot clients. Root tools such as [VPN Hotspot](https://github.com/Mygod/VPNHotspot) can reroute tethered traffic, but most phones cannot be rooted without losing features.
 
-**Who can use the proxy?** It has no password, so it listens on IPv4 only and accepts clients from the phone's local subnets, which means the hotspot. Cellular and Tailscale peers are refused. The control port (proxy port + 1) follows the same rule and only reports status or stops the app.
+**Who can use the proxy?** It has no password, so it listens on IPv4 only and accepts clients from the phone's local subnets, which means the hotspot. Cellular and Tailscale peers are refused. The control port (proxy port + 1) follows the same rule and can only report status or stop the app.
 
-**Why does `tetherless off` leave the hotspot?** The carrier blocks tethered traffic, so a Mac that stays on the hotspot without the tunnel has no internet. `off` removes the hotspot from the Mac's preferred networks and turns Wi-Fi off and on, so macOS joins its usual network. `on` adds it back.
+**Why does `tetherless off` leave the hotspot?** If the carrier blocks tethered traffic, a Mac that stays on the hotspot without the tunnel has no internet. `off` removes the hotspot from the Mac's preferred networks and turns Wi-Fi off and on, so macOS joins its usual network. `on` adds it back.
+
+**What if I forget `tetherless off`?** Once the hotspot turns itself off, the app stops five minutes later. Run `tetherless off` on the Mac afterwards to restore its DNS.
 
 **Battery?** The app holds a partial wake lock and keeps a cellular network request while it runs. Keep the phone charging for long sessions.
+
+## Troubleshooting
+
+| Message or symptom | Fix |
+| --- | --- |
+| `no proxy at ...` | Open the app on the phone and check that the hotspot is on. Without `HOTSPOT_SSID`, join the hotspot yourself first |
+| `another sing-box is running` | Stop the other sing-box, then turn Wi-Fi off and on to clear its routes |
+| No internet after a crash or a reboot | Run `tetherless off`; it restores DNS even when the tunnel is already gone |
+| Touch ID does not appear | It falls back to the password over SSH or with the lid closed. Inside tmux, install `pam_reattach` |
+| Anything else | Read `~/.config/tetherless/run/sing-box.log` |
 
 ## Disclaimer
 
