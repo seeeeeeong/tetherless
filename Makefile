@@ -5,14 +5,14 @@ BINDIR ?= $(PREFIX)/bin
 
 install:
 	install -d "$(BINDIR)"
-	install -m 755 mac/tetherless "$(BINDIR)/tetherless"
+	install -m 755 cli/tetherless "$(BINDIR)/tetherless"
 
 uninstall:
 	rm -f "$(BINDIR)/tetherless"
 
 check:
 	./gradlew check
-	shellcheck mac/tetherless
+	shellcheck cli/tetherless packaging/homebrew/publish.sh
 
 apk:
 	./gradlew :app:assembleRelease

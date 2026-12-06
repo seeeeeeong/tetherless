@@ -30,9 +30,18 @@ jobs:
         run: |
           mkdir dist
           cp app/build/outputs/apk/release/tetherless-release.apk "dist/tetherless-${GITHUB_REF_NAME}.apk"
-          cp mac/tetherless mac/config.example dist/
+          cp cli/tetherless cli/config.example dist/
           (cd dist && shasum -a 256 * > SHA256SUMS)
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+      - name: Update the Homebrew formula
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$TAP_DEPLOY_KEY" > ~/.ssh/tap
+          chmod 600 ~/.ssh/tap
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/tap -o StrictHostKeyChecking=accept-new"
+          packaging/homebrew/publish.sh "$GITHUB_REF_NAME"
