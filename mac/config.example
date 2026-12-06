@@ -1,6 +1,10 @@
 # Copy to ~/.config/tetherless/config and edit. Every key is optional.
 
-# Port shown in the Tetherless app.
+# Name of the phone's hotspot. tetherless setup writes it and keeps the password in the login keychain.
+# When set, tetherless on joins the hotspot and tetherless off leaves it.
+HOTSPOT_SSID=
+
+# Port shown in the Tetherless app. The app also answers status and stop on the next port.
 PROXY_PORT=1080
 
 # Address of the phone. Empty means the Wi-Fi gateway, which is the phone on its hotspot.

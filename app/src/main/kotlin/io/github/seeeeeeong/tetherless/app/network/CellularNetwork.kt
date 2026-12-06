@@ -9,18 +9,27 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
 
-class CellularNetwork(private val connectivity: ConnectivityManager) : OutboundNetwork {
+class CellularNetwork(
+    private val connectivity: ConnectivityManager,
+    private val onBoundChange: (Boolean) -> Unit = {},
+) : OutboundNetwork {
     @Volatile
     private var network: Network? = null
+
+    val isBound: Boolean get() = network != null
 
     private val callback =
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(available: Network) {
                 network = available
+                onBoundChange(true)
             }
 
             override fun onLost(lost: Network) {
-                if (network == lost) network = null
+                if (network == lost) {
+                    network = null
+                    onBoundChange(false)
+                }
             }
         }
 
