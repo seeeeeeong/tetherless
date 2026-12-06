@@ -4,20 +4,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import io.github.seeeeeeong.tetherless.app.network.CellularNetwork
-import io.github.seeeeeeong.tetherless.app.network.HotspotClientPolicy
 import io.github.seeeeeeong.tetherless.app.settings.ProxySettings
-import io.github.seeeeeeong.tetherless.socks.server.ServerConfig
-import io.github.seeeeeeong.tetherless.socks.server.Socks5Server
 
 class ProxyService : Service() {
-    private var server: Socks5Server? = null
-    private var cellular: CellularNetwork? = null
+    private var session: ProxySession? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -32,10 +26,8 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        server?.close()
-        server = null
-        cellular?.stop()
-        cellular = null
+        session?.close()
+        session = null
         wakeLock?.release()
         wakeLock = null
         if (ProxyStateStore.state.value is ProxyState.Running) ProxyStateStore.update(ProxyState.Stopped)
@@ -43,7 +35,7 @@ class ProxyService : Service() {
     }
 
     private fun startProxy() {
-        if (server != null) return
+        if (session != null) return
         val port = ProxySettings(this).port
         ServiceCompat.startForeground(
             this,
@@ -51,28 +43,22 @@ class ProxyService : Service() {
             ProxyNotification.build(this, port),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        val network = CellularNetwork(getSystemService(ConnectivityManager::class.java)).also(CellularNetwork::start)
-        val candidate = Socks5Server(serverConfig(port, network), ForegroundThreadFactory(THREAD_PREFIX))
+        val candidate = ProxySession(this, port, ::requestStop)
         runCatching(candidate::start)
             .onSuccess {
-                server = candidate
-                cellular = network
+                session = candidate
                 acquireWakeLock()
-                ProxyStateStore.update(ProxyState.Running(candidate.port))
+                ProxyStateStore.update(ProxyState.Running(port, candidate.cellularBound))
             }.onFailure { failure ->
                 candidate.close()
-                network.stop()
                 ProxyStateStore.update(ProxyState.Failed(failure.message ?: failure.javaClass.simpleName))
                 stopSelf()
             }
     }
 
-    private fun serverConfig(port: Int, network: CellularNetwork) =
-        ServerConfig(
-            listen = ServerConfig.anyIpv4(port),
-            clientPolicy = HotspotClientPolicy,
-            outbound = network,
-        )
+    private fun requestStop() {
+        ContextCompat.getMainExecutor(this).execute { stopSelf() }
+    }
 
     private fun acquireWakeLock() {
         wakeLock =
@@ -87,7 +73,6 @@ class ProxyService : Service() {
     companion object {
         private const val ACTION_STOP = "io.github.seeeeeeong.tetherless.STOP"
         private const val WAKE_LOCK_TAG = "tetherless:proxy"
-        private const val THREAD_PREFIX = "proxy"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, ProxyService::class.java))

@@ -1,18 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Tetherless</string>
-    <string name="status_stopped">Stopped</string>
-    <string name="status_running">Running on port %1$d</string>
     <string name="status_failed">Could not start: %1$s</string>
-    <string name="action_start">Start</string>
+    <string name="ring_on">On</string>
+    <string name="ring_off">Start</string>
+    <string name="caption_running">Hotspot devices are using mobile data as app traffic</string>
+    <string name="caption_no_hotspot">Turn on the hotspot to connect your Mac</string>
+    <string name="caption_stopped">Tap to start the proxy</string>
+    <string name="action_open_hotspot">Turn on hotspot</string>
+    <string name="chip_hotspot">Hotspot</string>
+    <string name="chip_cellular">Cellular</string>
+    <string name="chip_battery">Battery</string>
+    <string name="value_on">On</string>
+    <string name="value_off">Off</string>
+    <string name="value_connected">Connected</string>
+    <string name="value_waiting">Waiting</string>
+    <string name="value_allowed">Allowed</string>
+    <string name="value_limited">Limited</string>
+    <string name="mac_command_label">Run on your Mac</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
     <string name="action_stop">Stop</string>
+    <string name="action_done">Done</string>
+    <string name="settings_title">Settings</string>
     <string name="port_label">Port</string>
     <string name="port_invalid">Use a port from %1$d to %2$d</string>
-    <string name="addresses_title">This phone\'s addresses</string>
-    <string name="addresses_empty">Turn on the hotspot to see them</string>
-    <string name="guide">Turn on the hotspot, join it from your Mac, then run tetherless on</string>
+    <string name="port_locked">Stop the proxy to change the port</string>
     <string name="battery_exemption">Exempt from battery optimization</string>
     <string name="battery_exemption_hint">Without it, the proxy may stop when the screen turns off</string>
+    <string name="hotspot_tip">Let the hotspot turn off by itself when no devices are connected. The proxy stops a few minutes after the hotspot goes off, and tetherless off on the Mac stops it right away.</string>
     <string name="notification_channel">Proxy</string>
     <string name="notification_title">Tetherless is running</string>
     <string name="notification_text">Serving hotspot devices on port %1$d</string>

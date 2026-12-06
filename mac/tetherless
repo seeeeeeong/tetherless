@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly VERSION=0.4.0
+readonly VERSION=0.5.0
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
 readonly CONFIG_FILE="$CONFIG_DIR/config"
 readonly RUN_DIR="$CONFIG_DIR/run"
@@ -9,12 +9,21 @@ readonly PID_FILE="$RUN_DIR/sing-box.pid"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
 readonly DNS_BACKUP="$RUN_DIR/dns-servers"
+readonly PHONE_FILE="$RUN_DIR/phone"
 readonly TUNNEL_DNS=172.19.0.2
+readonly KEYCHAIN_SERVICE=tetherless-hotspot
+readonly SUDO_LOCAL=/etc/pam.d/sudo_local
+readonly WAIT_SECONDS=20
 
 PROXY_PORT=1080
 PROXY_HOST=
 REMOTE_DNS=1.1.1.1
 BYPASS_ROUTES="100.64.0.0/10 fd7a:115c:a1e0::/48"
+HOTSPOT_SSID=
+
+say() {
+  echo "tetherless: $*"
+}
 
 die() {
   echo "tetherless: $*" >&2
@@ -23,11 +32,12 @@ die() {
 
 usage() {
   cat >&2 <<USAGE
-usage: tetherless on|off|status|version
+usage: tetherless setup|on|off|status|version
 
-  on       route all traffic through the Tetherless app on the phone
-  off      stop routing and restore the Wi-Fi DNS servers
-  status   show whether the tunnel is running
+  setup    save the phone's hotspot and offer Touch ID for sudo (run once)
+  on       join the hotspot, wait for the app and route all traffic through it
+  off      restore routing and DNS, stop the app and leave the hotspot
+  status   show the tunnel and the app on the phone
 
 Settings are read from $CONFIG_FILE (see config.example).
 USAGE
@@ -44,12 +54,14 @@ config_value() {
 
 load_config() {
   local key
-  for key in PROXY_PORT PROXY_HOST REMOTE_DNS BYPASS_ROUTES; do
+  for key in PROXY_PORT PROXY_HOST REMOTE_DNS BYPASS_ROUTES HOTSPOT_SSID; do
     if config_has "$key"; then
       printf -v "$key" '%s' "$(config_value "$key")"
     fi
   done
-  [[ $PROXY_PORT =~ ^[0-9]+$ ]] || die "PROXY_PORT in $CONFIG_FILE is not a number: $PROXY_PORT"
+  if [[ ! $PROXY_PORT =~ ^[0-9]+$ ]] || ((PROXY_PORT < 1 || PROXY_PORT > 65534)); then
+    die "PROXY_PORT in $CONFIG_FILE must be a number from 1 to 65534: $PROXY_PORT"
+  fi
   [[ -n $REMOTE_DNS ]] || die "REMOTE_DNS in $CONFIG_FILE is empty"
 }
 
@@ -74,6 +86,77 @@ proxy_host() {
   else
     gateway
   fi
+}
+
+set_config_value() {
+  local key=$1 value=$2 updated
+  mkdir -p "$CONFIG_DIR"
+  touch "$CONFIG_FILE"
+  updated=$(mktemp)
+  grep -v "^$key=" "$CONFIG_FILE" >"$updated" || true
+  printf '%s=%s\n' "$key" "$value" >>"$updated"
+  mv "$updated" "$CONFIG_FILE"
+}
+
+control_port() {
+  echo $((PROXY_PORT + 1))
+}
+
+phone_request() {
+  local host=$1 command=$2
+  [[ -n $host ]] || return 1
+  printf '%s\n' "$command" | nc -G 2 -w 2 "$host" "$(control_port)" 2>/dev/null
+}
+
+saved_phone() {
+  if [[ -f $PHONE_FILE ]]; then
+    cat "$PHONE_FILE"
+  else
+    proxy_host
+  fi
+}
+
+proxy_ready() {
+  local host
+  host=$(proxy_host)
+  [[ -n $host ]] && nc -z -G 1 "$host" "$PROXY_PORT" 2>/dev/null
+}
+
+hotspot_password() {
+  security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$HOTSPOT_SSID" -w 2>/dev/null || true
+}
+
+join_hotspot() {
+  local device password
+  device=$(wifi_device)
+  password=$(hotspot_password)
+  say "joining $HOTSPOT_SSID"
+  networksetup -setairportpower "$device" on
+  if [[ -n $password ]]; then
+    networksetup -setairportnetwork "$device" "$HOTSPOT_SSID" "$password" >&2 || true
+  else
+    networksetup -setairportnetwork "$device" "$HOTSPOT_SSID" >&2 || true
+  fi
+}
+
+wait_for_proxy() {
+  local deadline=$((SECONDS + WAIT_SECONDS))
+  until proxy_ready; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+connect_phone() {
+  proxy_ready && return 0
+  if [[ -n $HOTSPOT_SSID ]]; then
+    join_hotspot
+  else
+    say "join the phone's hotspot (or run tetherless setup to do it for you)"
+  fi
+  say "waiting for the Tetherless app"
+  wait_for_proxy ||
+    die "no proxy at ${PROXY_HOST:-the Wi-Fi gateway}:$PROXY_PORT. Open the Tetherless app and turn on the hotspot."
 }
 
 json_list() {
@@ -150,7 +233,6 @@ JSON
 start_sing_box() {
   local binary=$1
   "$binary" check -c "$SING_BOX_CONFIG"
-  sudo -v
   sudo sh -c "nohup '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
   sleep 1
   is_running || {
@@ -188,6 +270,63 @@ restore_dns() {
   rm -f "$DNS_BACKUP"
 }
 
+stop_tunnel() {
+  if is_running; then
+    sudo kill "$(pid)"
+    while is_running; do sleep 0.2; done
+  fi
+  sudo rm -f "$PID_FILE"
+}
+
+stop_phone_app() {
+  if [[ $(phone_request "$(saved_phone)" stop) == stopping ]]; then
+    say "stopped the app on the phone"
+  fi
+}
+
+leave_hotspot() {
+  [[ -n $HOTSPOT_SSID && -f $PHONE_FILE ]] || return 0
+  [[ $(gateway) == "$(cat "$PHONE_FILE")" ]] || return 0
+  local device
+  device=$(wifi_device)
+  sudo networksetup -removepreferredwirelessnetwork "$device" "$HOTSPOT_SSID" >/dev/null || true
+  networksetup -setairportpower "$device" off
+  networksetup -setairportpower "$device" on
+  say "left $HOTSPOT_SSID"
+}
+
+offer_touch_id() {
+  if grep -qE '^auth[[:space:]]+sufficient[[:space:]]+pam_tid\.so' "$SUDO_LOCAL" 2>/dev/null; then
+    say "Touch ID for sudo is already on"
+    return
+  fi
+  if [[ -e $SUDO_LOCAL || ! -f $SUDO_LOCAL.template ]]; then
+    say "to approve sudo with Touch ID, add 'auth sufficient pam_tid.so' to $SUDO_LOCAL"
+    return
+  fi
+  local answer
+  read -r -p "Approve tetherless on and off with Touch ID instead of your password? [Y/n] " answer
+  [[ $answer =~ ^[Nn] ]] && return
+  sudo sh -c "sed 's/^#auth/auth/' '$SUDO_LOCAL.template' >'$SUDO_LOCAL'"
+  say "Touch ID for sudo is on"
+}
+
+cmd_setup() {
+  load_config
+  local ssid password
+  read -r -p "Phone hotspot name${HOTSPOT_SSID:+ [$HOTSPOT_SSID]}: " ssid
+  ssid=${ssid:-$HOTSPOT_SSID}
+  [[ -n $ssid ]] || die "a hotspot name is required"
+  read -r -s -p "Hotspot password (empty keeps the saved one): " password
+  echo
+  if [[ -n $password ]]; then
+    security add-generic-password -U -s "$KEYCHAIN_SERVICE" -a "$ssid" -w "$password"
+  fi
+  set_config_value HOTSPOT_SSID "$ssid"
+  say "saved $ssid to $CONFIG_FILE, password in the login keychain"
+  offer_touch_id
+}
+
 cmd_on() {
   is_running && die "already on. Run tetherless off first."
   local others
@@ -195,43 +334,50 @@ cmd_on() {
   [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
   load_config
   local server binary
-  server=$(proxy_host)
-  [[ -n $server ]] || die "Wi-Fi has no gateway. Join the phone's hotspot first."
-  nc -z -G 3 "$server" "$PROXY_PORT" 2>/dev/null || die "no proxy at $server:$PROXY_PORT. Tap Start in the Tetherless app."
   binary=$(sing_box_path)
+  sudo -v
+  connect_phone
+  server=$(proxy_host)
   write_sing_box_config "$server"
   start_sing_box "$binary"
   point_dns_to_tunnel
   flush_dns_cache
-  echo "tetherless: on, all traffic goes through $server:$PROXY_PORT"
+  echo "$server" >"$PHONE_FILE"
+  say "on, all traffic goes through $server:$PROXY_PORT"
 }
 
 cmd_off() {
-  if ! is_running; then
-    sudo rm -f "$PID_FILE"
-    restore_dns
-    echo "tetherless: already off"
-    return
-  fi
+  load_config
+  sudo -v
   restore_dns
-  sudo kill "$(pid)"
-  while is_running; do sleep 0.2; done
-  sudo rm -f "$PID_FILE"
+  stop_tunnel
   flush_dns_cache
-  echo "tetherless: off"
+  stop_phone_app
+  leave_hotspot
+  rm -f "$PHONE_FILE"
+  say "off"
 }
 
 cmd_status() {
   if is_running; then
-    echo "tetherless: on (pid $(pid), gateway $(gateway))"
+    say "on (pid $(pid), gateway $(gateway))"
   else
-    echo "tetherless: off"
+    say "off"
+  fi
+  load_config
+  local state port sessions
+  read -r state port sessions <<<"$(phone_request "$(saved_phone)" status || true)"
+  if [[ $state == running ]]; then
+    echo "phone: running on port $port, $sessions open connections"
+  else
+    echo "phone: not reachable"
   fi
 }
 
 main() {
   [[ $# -eq 1 ]] || usage
   case $1 in
+    setup) cmd_setup ;;
     on) cmd_on ;;
     off) cmd_off ;;
     status) cmd_status ;;

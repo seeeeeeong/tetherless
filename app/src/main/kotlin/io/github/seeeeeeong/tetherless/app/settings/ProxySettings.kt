@@ -15,7 +15,7 @@ class ProxySettings(context: Context) {
     companion object {
         const val DEFAULT_PORT = 1080
         const val MIN_PORT = 1024
-        const val MAX_PORT = 65_535
+        const val MAX_PORT = 65_534
         private const val FILE_NAME = "proxy"
         private const val KEY_PORT = "port"
 
