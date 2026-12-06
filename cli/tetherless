@@ -175,11 +175,11 @@ linux_gateway() {
 }
 
 linux_tcp_open() {
-  timeout "$3" bash -c ': <>"/dev/tcp/$0/$1"' "$1" "$2" 2>/dev/null
+  timeout "$3" bash -c ": <>\"/dev/tcp/\$0/\$1\"" "$1" "$2" 2>/dev/null
 }
 
 linux_request() {
-  timeout 3 bash -c 'exec 3<>"/dev/tcp/$0/$1" && printf "%s\n" "$2" >&3 && head -n 1 <&3' "$1" "$2" "$3" 2>/dev/null
+  timeout 3 bash -c "exec 3<>\"/dev/tcp/\$0/\$1\" && printf '%s\\n' \"\$2\" >&3 && head -n 1 <&3" "$1" "$2" "$3" 2>/dev/null
 }
 
 linux_point_dns_to_tunnel() {
