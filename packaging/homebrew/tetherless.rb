@@ -1,5 +1,5 @@
 class Tetherless < Formula
-  desc "Use an Android phone's mobile data on a computer as app traffic instead of tethering"
+  desc "Use an Android phone's mobile data on a computer as app traffic, not tethering"
   homepage "https://github.com/seeeeeeong/tetherless"
   url "@URL@"
   sha256 "@SHA256@"
