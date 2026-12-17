@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly VERSION=0.6.0
+readonly VERSION=0.6.1
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
 readonly CONFIG_FILE="$CONFIG_DIR/config"
 readonly RUN_DIR="$CONFIG_DIR/run"
