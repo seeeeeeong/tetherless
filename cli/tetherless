@@ -10,10 +10,14 @@ readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
 readonly DNS_BACKUP="$RUN_DIR/dns-servers"
 readonly PHONE_FILE="$RUN_DIR/phone"
+readonly TUNNEL_ADDRESS=172.19.0.1
 readonly TUNNEL_DNS=172.19.0.2
 readonly TUN_INTERFACE=tetherless0
 readonly KEYCHAIN_SERVICE=tetherless-hotspot
 readonly SUDO_LOCAL=/etc/pam.d/sudo_local
+readonly TAILSCALE_EXTENSION=io.tailscale.ipn.macsys.network-extension
+readonly TAILSCALE_ENV=/private/var/root/Library/Containers/$TAILSCALE_EXTENSION/Data/tailscaled-env.txt
+readonly TAILSCALE_ROUTE_KNOB=TS_BIND_TO_INTERFACE_BY_ROUTE=true
 readonly WAIT_SECONDS=20
 
 PROXY_PORT=1080
@@ -140,6 +144,43 @@ darwin_tun_fields() {
   :
 }
 
+darwin_ensure_default_route() {
+  route -n get default >/dev/null 2>&1 && return 0
+  sudo route -q -n add default "$(darwin_gateway)" >/dev/null
+  say "restored the missing default route through the hotspot"
+}
+
+darwin_tunnel_routes() {
+  netstat -rn -f inet | awk -v gateway="$TUNNEL_ADDRESS" '$2 == gateway && $1 != gateway && $1 != "default" && $NF ~ /^utun/ { print $1, $NF }'
+}
+
+darwin_link_tunnel_routes() {
+  local routes="" destination device
+  for _ in 1 2 3 4 5; do
+    routes=$(darwin_tunnel_routes)
+    [[ -n $routes ]] && break
+    sleep 0.2
+  done
+  while read -r destination device; do
+    [[ -n $destination ]] || continue
+    sudo route -q -n change -net "$destination" -interface "$device" >/dev/null
+  done <<<"$routes"
+}
+
+darwin_offer_tailscale_routing() {
+  sudo test -d "${TAILSCALE_ENV%/*}" || return 0
+  if sudo grep -qx "$TAILSCALE_ROUTE_KNOB" "$TAILSCALE_ENV" 2>/dev/null; then
+    say "Tailscale already follows the tunnel"
+    return
+  fi
+  local answer
+  read -r -p "Let Tailscale reach its servers through the phone while tetherless is on? [Y/n] " answer
+  [[ $answer =~ ^[Nn] ]] && return
+  printf '%s\n' "$TAILSCALE_ROUTE_KNOB" | sudo tee -a "$TAILSCALE_ENV" >/dev/null
+  sudo pkill -9 -f "$TAILSCALE_EXTENSION" || true
+  say "restarted Tailscale so it follows the tunnel while tetherless is on"
+}
+
 darwin_offer_sudo_shortcut() {
   if grep -qE '^auth[[:space:]]+sufficient[[:space:]]+pam_tid\.so' "$SUDO_LOCAL" 2>/dev/null; then
     say "Touch ID for sudo is already on"
@@ -234,6 +275,18 @@ linux_tun_fields() {
 }
 
 linux_offer_sudo_shortcut() {
+  :
+}
+
+linux_ensure_default_route() {
+  :
+}
+
+linux_link_tunnel_routes() {
+  :
+}
+
+linux_offer_tailscale_routing() {
   :
 }
 
@@ -366,7 +419,7 @@ write_sing_box_config() {
   "inbounds": [{
     "type": "tun",
     $(platform tun_fields)
-    "address": ["172.19.0.1/30"],
+    "address": ["$TUNNEL_ADDRESS/30"],
     "auto_route": true,
     "strict_route": true,
     "stack": "mixed",
@@ -447,6 +500,7 @@ cmd_setup() {
   set_config_value HOTSPOT_SSID "$ssid"
   say "saved $ssid to $CONFIG_FILE"
   platform offer_sudo_shortcut
+  platform offer_tailscale_routing
 }
 
 cmd_on() {
@@ -461,7 +515,9 @@ cmd_on() {
   connect_phone
   server=$(proxy_host)
   write_sing_box_config "$server"
+  platform ensure_default_route
   start_sing_box "$binary"
+  platform link_tunnel_routes
   platform point_dns_to_tunnel
   platform flush_dns_cache
   echo "$server" >"$PHONE_FILE"
