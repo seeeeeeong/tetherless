@@ -31,7 +31,7 @@ brew install seeeeeeong/tap/tetherless
 tetherless setup
 ```
 
-`setup` saves the hotspot name (password in the keychain) and offers Touch ID for `sudo`. In the app, allow notifications and the battery exemption once.
+`setup` saves the hotspot name (password in the keychain), offers Touch ID for `sudo` and, if the Tailscale app is installed, offers to let Tailscale reach its servers through the phone. In the app, allow notifications and the battery exemption once.
 
 Linux (experimental, needs NetworkManager and systemd-resolved): install sing-box, then
 
