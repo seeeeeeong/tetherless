@@ -18,6 +18,8 @@ class Tetherless < Formula
         https://github.com/seeeeeeong/tetherless/releases
       then run once:
         tetherless setup
+      Before uninstalling, turn automatic mode off:
+        tetherless manual
     EOS
   end
 

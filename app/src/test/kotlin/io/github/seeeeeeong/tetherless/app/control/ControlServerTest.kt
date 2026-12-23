@@ -18,6 +18,8 @@ class ControlServerTest {
         object : ControlHandler {
             override fun status() = "running 1080 2"
 
+            override fun id() = PHONE_ID
+
             override fun stop() = stopped.countDown()
         }
 
@@ -38,6 +40,11 @@ class ControlServerTest {
     }
 
     @Test
+    fun `identifies the phone`() {
+        server().use { assertEquals(PHONE_ID, send(it.port, "id")) }
+    }
+
+    @Test
     fun `acknowledges stop before stopping`() {
         server().use {
             assertEquals(ControlServer.STOPPING, send(it.port, " STOP "))
@@ -55,5 +62,9 @@ class ControlServerTest {
         server(ClientPolicy { false }).use { server ->
             assertNull(runCatching { send(server.port, "status") }.getOrNull())
         }
+    }
+
+    private companion object {
+        const val PHONE_ID = "00000000-0000-4000-8000-000000000001"
     }
 }

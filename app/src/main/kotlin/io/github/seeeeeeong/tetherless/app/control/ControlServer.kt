@@ -44,6 +44,7 @@ class ControlServer(
         val output = client.getOutputStream()
         when (command) {
             ControlCommand.STATUS -> output.writeLine(handler.status())
+            ControlCommand.ID -> output.writeLine(handler.id())
             ControlCommand.STOP -> {
                 output.writeLine(STOPPING)
                 handler.stop()

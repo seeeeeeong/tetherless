@@ -36,19 +36,19 @@ class ProxyService : Service() {
 
     private fun startProxy() {
         if (session != null) return
-        val port = ProxySettings(this).port
+        val settings = ProxySettings(this)
         ServiceCompat.startForeground(
             this,
             ProxyNotification.ID,
-            ProxyNotification.build(this, port),
+            ProxyNotification.build(this, settings.port),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        val candidate = ProxySession(this, port, ::requestStop)
+        val candidate = ProxySession(this, settings, ::requestStop)
         runCatching(candidate::start)
             .onSuccess {
                 session = candidate
                 acquireWakeLock()
-                ProxyStateStore.update(ProxyState.Running(port, candidate.cellularBound))
+                ProxyStateStore.update(ProxyState.Running(candidate.port, candidate.cellularBound))
             }.onFailure { failure ->
                 candidate.close()
                 ProxyStateStore.update(ProxyState.Failed(failure.message ?: failure.javaClass.simpleName))

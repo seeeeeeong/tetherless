@@ -12,7 +12,8 @@ uninstall:
 
 check:
 	./gradlew check
-	shellcheck cli/tetherless packaging/homebrew/publish.sh
+	shellcheck cli/tetherless cli/tests/watch_test.sh packaging/homebrew/publish.sh
+	cli/tests/watch_test.sh
 
 apk:
 	./gradlew :app:assembleRelease

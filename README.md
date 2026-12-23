@@ -12,6 +12,8 @@ tetherless on    # after opening the app on the phone
 tetherless off   # back to normal
 ```
 
+On a Mac, `tetherless auto` makes both automatic: open the app, join the hotspot, and that is it. See [Automatic mode](#automatic-mode-macos).
+
 ## How it works
 
 ```
@@ -32,6 +34,18 @@ tetherless setup
 ```
 
 `setup` saves the hotspot name (password in the keychain), offers Touch ID for `sudo` and, if the Tailscale app is installed, offers to let Tailscale reach its servers through the phone. In the app, allow notifications and the battery exemption once.
+
+### Automatic mode (macOS)
+
+While connected to the phone with the app open (0.7.0 or later), run once:
+
+```bash
+tetherless auto
+```
+
+It installs a small background service that turns the tunnel on when this Mac is on your phone's hotspot and the app is running, and off when you leave the hotspot. It asks for your password or Touch ID only during this setup. If the app stops while you are still on the hotspot, the Mac loses internet instead of quietly falling back to tethering; open the app again to continue.
+
+Run `tetherless auto` again after updating tetherless or changing its settings. `tetherless manual` removes the service; run it before uninstalling.
 
 Linux (experimental, needs NetworkManager and systemd-resolved): install sing-box, then
 
