@@ -25,6 +25,7 @@ create_stubs() {
   mkdir -p "$WORK/bin"
   local name
   for name in route netstat dscacheutil killall pgrep; do stub "$name" <<<'exit 0'; done
+  stub nohup <<<'exit 125'
   stub uname <<<'echo Darwin'
   stub sudo <<'STUB'
 exec "$@"

@@ -565,7 +565,7 @@ JSON
 start_sing_box() {
   local binary=$1
   "$binary" check -c "$SING_BOX_CONFIG"
-  sudo sh -c "nohup '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
+  sudo sh -c "trap '' HUP; '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
   sleep 1
   is_running || {
     tail -n 20 "$LOG_FILE" >&2
@@ -630,6 +630,16 @@ wait_for_automation() {
   done
 }
 
+automation_is_on() {
+  [[ $(bash "$DAEMON_DIR/tetherless" status 2>/dev/null) == "tetherless: on "* ]]
+}
+
+undo_failed_automation() {
+  sudo tail -n 20 "$DAEMON_DIR/watch.log" >&2 || true
+  platform remove_daemon
+  die "automatic mode did not start, so it was removed. Run: tetherless on"
+}
+
 watch_running_tunnel() {
   if [[ $1 == "$(cat "$PHONE_FILE")" ]]; then
     misses=0
@@ -680,7 +690,13 @@ cmd_auto() {
   set_config_value PHONE_ID "$id"
   automation_installed || release_phone
   platform install_daemon "$binary"
-  say "automatic. Join the phone's hotspot with the app open and tetherless turns on by itself."
+  say "waiting for the tunnel"
+  local deadline=$((SECONDS + WAIT_SECONDS))
+  until automation_is_on; do
+    ((SECONDS < deadline)) || undo_failed_automation
+    sleep 1
+  done
+  say "on and automatic. From now on, join the phone's hotspot with the app open."
 }
 
 cmd_manual() {
