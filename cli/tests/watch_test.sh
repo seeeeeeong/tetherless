@@ -91,8 +91,8 @@ reports app-closed
 app "$OTHER_ID"
 reports other-phone
 stays "ignores another phone running the app" is_off
-app "$PHONE_ID"
 stub pgrep <<<'echo 1'
+app "$PHONE_ID"
 reports other-tunnel
 stays "leaves another sing-box alone" is_off
 stub pgrep <<<'exit 0'

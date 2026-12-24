@@ -15,8 +15,9 @@ readonly PAUSED="$DAEMON_DIR/control/paused"
 export WORK DAEMON_DIR PHONE TUNNEL_DNS PAUSED
 
 stub() {
-  { echo '#!/usr/bin/env bash'; cat; } >"$WORK/bin/$1"
-  chmod +x "$WORK/bin/$1"
+  { echo '#!/usr/bin/env bash'; cat; } >"$WORK/$1.new"
+  chmod +x "$WORK/$1.new"
+  mv "$WORK/$1.new" "$WORK/bin/$1"
 }
 
 create_stubs() {
