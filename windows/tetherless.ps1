@@ -486,6 +486,7 @@ function Invoke-Auto {
     Write-Message 'waiting for the tunnel'
     if (-not (Wait-ForState 'on')) { throw 'it did not turn on. Find out why with: tetherless doctor' }
     Write-Message "on and automatic. From now on, join the phone's hotspot with the app open."
+    Write-Message 'the icon next to the clock shows the state. Windows may keep it behind the arrow there.'
 }
 
 function Invoke-Pause {
