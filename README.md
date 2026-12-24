@@ -72,7 +72,7 @@ tetherless manual
 Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\Tetherless", "$env:APPDATA\Tetherless"
 ```
 
-Beta means that every change is tested on a Windows Server 2025 machine with a stand-in for the phone, but not yet on many laptops with real Wi-Fi. Please [open an issue](https://github.com/seeeeeeong/tetherless/issues) with the output of `tetherless doctor` if something does not work.
+Beta means that every change is tested on a Windows Server 2025 machine with a stand-in for the phone, but not yet on a real laptop with Wi-Fi. Please [open an issue](https://github.com/seeeeeeong/tetherless/issues) with the output of `tetherless doctor` if something does not work.
 
 ### Linux (experimental)
 
