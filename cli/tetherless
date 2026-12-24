@@ -624,7 +624,6 @@ write_sing_box_config() {
     "address": ["$TUNNEL_ADDRESS/30"],
     "auto_route": true,
     "strict_route": true,
-    "stack": "mixed",
     "mtu": 1500,
     "route_exclude_address": [$(json_list "$BYPASS_ROUTES")]
   }],
