@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -40,7 +41,33 @@ jobs:
       - run: macos/package.sh
       - run: cli/tests/e2e/macos.sh
       - uses: actions/upload-artifact@v4
+        with:
+          name: menu
+          path: macos/build/Tetherless-macos.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-pictures
           path: cli/tests/e2e/artifacts
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - run: Invoke-ScriptAnalyzer -Path windows -Recurse -Settings windows\PSScriptAnalyzerSettings.psd1 -EnableExit
+      - run: Invoke-Pester -Path windows\tests -CI
+        if: ${{ !cancelled() }}
+      - run: windows\tests\pictures.ps1
+        if: ${{ !cancelled() }}
+      - run: windows\tests\e2e.ps1
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: windows/tests/artifacts

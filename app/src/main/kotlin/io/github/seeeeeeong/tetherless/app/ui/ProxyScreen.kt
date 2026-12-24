@@ -65,7 +65,7 @@ fun ProxyScreen(
             Header(onOpenSettings = { settingsOpen = true })
             PowerSection(state, actions)
             StatusChips(state, actions.onRequestBatteryExemption)
-            MacCommand()
+            ComputerCommand()
         }
     }
     if (settingsOpen) SettingsSheet(state, actions, onDismiss = { settingsOpen = false })
