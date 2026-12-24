@@ -25,6 +25,7 @@ $PauseFile = Join-Path $ServiceDir 'paused'
 $WatchTask = 'Tetherless'
 $TrayTask = 'Tetherless Icon'
 $NormalPriority = 4
+$AllAccessInformation = 0xF
 $TunnelName = 'tetherless'
 $TunnelAddress = '172.19.0.1'
 $ProbeUrl = 'https://www.google.com/generate_204'
@@ -102,9 +103,13 @@ function Get-Gateway($Interface) {
         ForEach-Object { $_.ToString() }
 }
 
+function Test-Identifying([string]$Name) {
+    $Name -match '(\.\.\.|\u2026)$'
+}
+
 function Get-NetworkName($Interface) {
     $connection = Get-NetConnectionProfile | Where-Object { $_.InstanceID -eq $Interface.Id }
-    if ($connection) { $connection.Name } else { '' }
+    if ($connection -and -not (Test-Identifying $connection.Name)) { $connection.Name } else { '' }
 }
 
 function Get-Wifi {
@@ -242,8 +247,8 @@ function Stop-Tunnel {
     if ($running) {
         $running | Stop-Process -Force
         $running | Wait-Process -Timeout $WaitSeconds -ErrorAction SilentlyContinue
-        Clear-DnsClientCache
     }
+    Clear-DnsClientCache
 }
 
 function Test-TunnelRunning {
@@ -255,8 +260,16 @@ function Test-Paused {
     $file.Exists -and $file.Length -gt 0
 }
 
+function New-PauseFile([string]$Text) {
+    if (Test-Path -LiteralPath $PauseFile) { Remove-Item -LiteralPath $PauseFile -Force }
+    [IO.File]::WriteAllText($PauseFile, $Text)
+    & (Join-Path $SystemDir 'icacls.exe') $PauseFile /grant '*S-1-5-32-545:(R,W)' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "could not open $PauseFile for the users of this PC" }
+}
+
 function Set-Pause([bool]$Paused) {
-    [IO.File]::WriteAllText($PauseFile, $(if ($Paused) { 'paused' } else { '' }))
+    $text = if ($Paused) { 'paused' } else { '' }
+    if (Test-Administrator) { New-PauseFile $text } else { [IO.File]::WriteAllText($PauseFile, $text) }
 }
 
 function Write-State($Watch, [string]$State) {
@@ -276,6 +289,10 @@ function Find-Phone($Settings, $Wifi) {
 }
 
 function Wait-ForPhone($Settings, $Watch, $Wifi) {
+    if ($Watch.Server) {
+        Stop-Tunnel
+        $Watch.Server = ''
+    }
     $Watch.Misses = 0
     $Watch.Silent = 0
     $found = Find-Phone $Settings $Wifi
@@ -349,6 +366,7 @@ function New-Watch {
 function Invoke-Watch {
     $settings = Read-Configuration $ServiceConfig
     $watch = New-Watch
+    Remove-Item -LiteralPath $StateFile -ErrorAction SilentlyContinue
     Stop-Tunnel
     try {
         while ($true) {
@@ -370,8 +388,12 @@ function Test-Installed {
     Test-Path -LiteralPath $ServiceConfig
 }
 
+function Test-Watching {
+    [bool](Get-ScheduledTask -TaskName $WatchTask -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Running' })
+}
+
 function Get-State {
-    $state = "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim()
+    $state = if (Test-Watching) { "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim() }
     if ($state) { $state } else { 'missing' }
 }
 
@@ -407,9 +429,9 @@ function Invoke-Elevated([string]$Task) {
     }
 }
 
-function Stop-ServiceTask {
+function Remove-ServiceTask {
     foreach ($name in $WatchTask, $TrayTask) {
-        if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $name }
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
     }
     $left = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
         Where-Object { $_.CommandLine -like "*$ServiceDir*" -and $_.ProcessId -ne $PID } |
@@ -428,15 +450,19 @@ function Copy-ServiceFile {
     }
     Copy-Item -LiteralPath $UserConfig -Destination $ServiceConfig -Force
     [IO.File]::Delete($StateFile)
-    [IO.File]::Delete($PauseFile)
     Set-Pause $false
-    & (Join-Path $SystemDir 'icacls.exe') $PauseFile /grant '*S-1-5-32-545:(R,W)' | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "could not open $PauseFile for the users of this PC" }
 }
 
-function New-TaskSetting {
+function Grant-TaskStart([string]$Name) {
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $task = $scheduler.GetFolder('\').GetTask($Name)
+    $task.SetSecurityDescriptor($task.GetSecurityDescriptor($AllAccessInformation) + '(A;;GRGX;;;BU)', 0)
+}
+
+function New-TaskSetting([string]$MultipleInstances) {
     New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority $NormalPriority `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances $MultipleInstances
 }
 
 function Register-WatchTask {
@@ -446,7 +472,8 @@ function Register-WatchTask {
         -Action (New-ScheduledTaskAction -Execute $PowerShell -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtStartup), $everyMinute `
         -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) `
-        -Settings (New-TaskSetting) | Out-Null
+        -Settings (New-TaskSetting 'IgnoreNew') | Out-Null
+    Grant-TaskStart $WatchTask
     Start-ScheduledTask -TaskName $WatchTask
 }
 
@@ -456,23 +483,21 @@ function Register-TrayTask {
         -Action (New-ScheduledTaskAction -Execute (Join-Path $SystemDir 'conhost.exe') -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
         -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) `
-        -Settings (New-TaskSetting) | Out-Null
+        -Settings (New-TaskSetting 'Parallel') | Out-Null
     Start-ScheduledTask -TaskName $TrayTask
 }
 
 function Install-Service {
-    Stop-ServiceTask
+    Remove-ServiceTask
     Copy-ServiceFile
     Register-WatchTask
     Register-TrayTask
 }
 
 function Uninstall-Service {
-    Stop-ServiceTask
-    foreach ($name in $WatchTask, $TrayTask) {
-        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    [IO.Directory]::Delete($ServiceDir, $true)
+    Remove-ServiceTask
+    Remove-NetFirewallRule -DisplayName "sing-tun ($SingBox)" -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ServiceDir -Recurse -Force
 }
 
 function Test-AwayFromPhone($Settings, $Wifi) {
@@ -539,6 +564,11 @@ function Test-Url([string[]]$Options) {
     $LASTEXITCODE -eq 0
 }
 
+function Test-SavedPhone($Settings, $Wifi) {
+    $saved = Read-Configuration $ServiceConfig
+    (Get-PhoneId $Wifi.Gateway $Settings.Port) -eq $saved.PhoneId -and (Test-SameNetwork $saved.Hotspot $Wifi.Network)
+}
+
 function Test-ServiceCurrent {
     $changed = $ServiceFiles | Where-Object {
         (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $ServiceDir $_)).Hash
@@ -568,8 +598,9 @@ function Confirm-Phone($Settings, $Wifi) {
 function Confirm-Service($Settings, $Wifi) {
     Confirm-Check 'automatic mode is installed' 'run: tetherless auto' { Test-Installed }
     Confirm-Check 'automatic mode is up to date' 'run: tetherless auto' { Test-ServiceCurrent }
-    Confirm-Check 'this is the phone saved for automatic mode' 'run: tetherless auto' {
-        (Get-PhoneId $Wifi.Gateway $Settings.Port) -eq (Read-Configuration $ServiceConfig).PhoneId
+    Confirm-Check 'automatic mode is running' 'run: tetherless auto' { Test-Watching }
+    Confirm-Check 'this is the phone and the hotspot saved for automatic mode' 'run: tetherless auto' {
+        Test-SavedPhone $Settings $Wifi
     }
     Confirm-Check 'automatic mode is not paused' 'run: tetherless resume' { -not (Test-Paused) }
     Confirm-Check 'no other sing-box is running' 'quit it; Tetherless turns on by itself' { (Get-State) -ne 'other-tunnel' }

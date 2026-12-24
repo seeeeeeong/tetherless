@@ -4,6 +4,8 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $StateFile = Join-Path $PSScriptRoot 'run\state'
 $PauseFile = Join-Path $PSScriptRoot 'paused'
+$WatchTask = 'Tetherless'
+$RunningTask = 4
 $HelpUrl = 'https://github.com/seeeeeeong/tetherless#no-internet'
 $ThemeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $RefreshMilliseconds = 2000
@@ -45,9 +47,28 @@ function Get-Text([string]$Language) {
     if ($Texts.ContainsKey($Language)) { $Texts[$Language] } else { $Texts['en'] }
 }
 
+function Get-WatchTask {
+    try {
+        $scheduler = New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        $scheduler.GetFolder('\').GetTask($WatchTask)
+    } catch {
+        return
+    }
+}
+
+function Test-Watching {
+    $task = Get-WatchTask
+    [bool]($task -and $task.State -eq $RunningTask)
+}
+
+function Start-Watching {
+    try { (Get-WatchTask).Run($null) | Out-Null } catch { return }
+}
+
 function Get-State {
     $state = "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim()
-    if ($Texts['en'].ContainsKey($state)) { $state } else { 'missing' }
+    if ($Texts['en'].ContainsKey($state) -and (Test-Watching)) { $state } else { 'missing' }
 }
 
 function Test-Paused {
@@ -141,6 +162,7 @@ function Show-Detail($Lines, [string]$Text) {
 
 function Update-Tray($Tray) {
     $state = Get-State
+    if ($state -eq 'missing') { Start-Watching }
     $Tray.Parts.Automatic.Enabled = $state -ne 'missing'
     $Tray.Parts.Automatic.Checked = $state -ne 'missing' -and -not (Test-Paused)
     if ($state -eq $Tray.State) { return }

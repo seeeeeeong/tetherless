@@ -47,6 +47,95 @@ Describe 'network names' {
     ) {
         Test-SameNetwork $name $other | Should -Be $same
     }
+
+    It 'takes <name> for a network Windows is still identifying: <identifying>' -ForEach @(
+        @{ name = 'Identifying...'; identifying = $true }
+        @{ name = 'Netzwerkidentifizierung...'; identifying = $true }
+        @{ name = "Identifying$([char]0x2026)"; identifying = $true }
+        @{ name = 'Galaxy'; identifying = $false }
+        @{ name = ''; identifying = $false }
+    ) {
+        Test-Identifying $name | Should -Be $identifying
+    }
+}
+
+Describe 'the saved phone' {
+    BeforeEach {
+        $ServiceConfig = "$TestDrive\service.json"
+        $settings = Read-Configuration "$TestDrive\nothing.json"
+        $settings.PhoneId = $PhoneId
+        $settings.Hotspot = 'Phone'
+        Save-Configuration $settings $ServiceConfig
+        Mock Get-PhoneId { $PhoneId }
+    }
+
+    It 'is recognized' {
+        Join-Network 'Phone 2'
+        Test-SavedPhone $settings $script:Wifi | Should -BeTrue
+    }
+
+    It 'is another one with a different identifier' {
+        Mock Get-PhoneId { $OtherId }
+        Join-Network 'Phone'
+        Test-SavedPhone $settings $script:Wifi | Should -BeFalse
+    }
+
+    It 'has to be saved again with a new hotspot name' {
+        Join-Network 'New name'
+        Test-SavedPhone $settings $script:Wifi | Should -BeFalse
+    }
+}
+
+Describe 'the state' {
+    BeforeEach {
+        $StateFile = "$TestDrive\state"
+        [IO.File]::WriteAllText($StateFile, "on`n")
+    }
+
+    It 'is what the watcher reports' {
+        Mock Test-Watching { $true }
+        Get-State | Should -Be 'on'
+    }
+
+    It 'is missing when the watcher does not run' {
+        Mock Test-Watching { $false }
+        Get-State | Should -Be 'missing'
+    }
+
+    It 'is missing without the task' {
+        $WatchTask = 'Tetherless is not installed'
+        Get-State | Should -Be 'missing'
+    }
+}
+
+Describe 'the pause file' {
+    BeforeEach {
+        $PauseFile = "$TestDrive\pause"
+        Set-Pause $false
+    }
+
+    It 'is replaced even when somebody made it read-only' {
+        [IO.File]::SetAttributes($PauseFile, 'ReadOnly')
+        Set-Pause $true
+        Test-Paused | Should -BeTrue
+        Set-Pause $false
+        Test-Paused | Should -BeFalse
+    }
+
+    It 'never writes into the file a link points to' {
+        $target = "$TestDrive\important"
+        [IO.File]::WriteAllText($target, 'important')
+        Remove-Item $PauseFile
+        New-Item -ItemType SymbolicLink -Path $PauseFile -Target $target | Out-Null
+        Set-Pause $true
+        [IO.File]::ReadAllText($target) | Should -Be 'important'
+        Test-Paused | Should -BeTrue
+    }
+
+    It 'can be written by every user' {
+        $rights = (Get-Acl $PauseFile).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
+        ($rights | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).FileSystemRights | Should -Match 'Write'
+    }
 }
 
 Describe 'answers of the phone' {
@@ -88,6 +177,7 @@ Describe 'watching' {
         $script:Wifi = $null
         $script:App = $PhoneId
         $script:On = $false
+        Mock Test-Watching { $true }
         Mock Get-Wifi { $script:Wifi }
         Mock Get-PhoneId { $script:App }
         Mock Test-AppRunning { [bool]$script:App }
@@ -174,6 +264,18 @@ Describe 'watching' {
         Step 2
         $script:On | Should -BeFalse
         Get-State | Should -Be 'no-wifi'
+    }
+
+    It 'cleans up after sing-box stopped by itself' {
+        Join-Network 'Phone'
+        Step
+        $script:On = $false
+        $script:Wifi = $null
+        Step
+        Get-State | Should -Be 'no-wifi'
+        Should -Invoke Stop-Tunnel -Times 1 -Exactly
+        Step 2
+        Should -Invoke Stop-Tunnel -Times 1 -Exactly
     }
 
     It 'follows the phone to a new address' {

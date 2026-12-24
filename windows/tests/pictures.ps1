@@ -2,6 +2,14 @@ param([string]$Folder = "$PSScriptRoot\artifacts")
 
 . "$PSScriptRoot\..\tray.ps1"
 
+function Test-Watching {
+    $true
+}
+
+function Start-Watching {
+    return
+}
+
 function Save-Glyph([string]$Look, [bool]$Light) {
     $name = if ($Light) { 'light' } else { 'dark' }
     $picture = New-Object Drawing.Bitmap 160, 160

@@ -1,4 +1,7 @@
 & {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        throw 'tetherless cannot be installed: Smart App Control or another app control policy on this PC does not allow its scripts.'
+    }
     Set-StrictMode -Version 3.0
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'

@@ -22,8 +22,8 @@ function Assert-That([string]$Label, [scriptblock]$Test) {
     Write-Host "ok: $Label"
 }
 
-function Wait-Until([string]$Label, [scriptblock]$Test) {
-    $deadline = (Get-Date).AddSeconds(90)
+function Wait-Until([string]$Label, [scriptblock]$Test, [int]$Seconds = 90) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
     while (-not (& $Test)) {
         if ((Get-Date) -gt $deadline) { throw "FAIL: $Label" }
         Start-Sleep -Milliseconds 500
@@ -55,6 +55,11 @@ function Get-RequestCount {
     @(Select-String -LiteralPath $PhoneLog -Pattern '^example\.com:443$').Count
 }
 
+function Get-LineCount {
+    if (-not (Test-Path $PhoneLog)) { return 0 }
+    @(Get-Content -LiteralPath $PhoneLog).Count
+}
+
 function Open-Page([int]$Seconds = 10) {
     & curl.exe -fsS -m $Seconds -o NUL https://example.com
     $LASTEXITCODE -eq 0
@@ -66,8 +71,8 @@ function Test-UsesPhone {
 }
 
 function Test-SkipsPhone {
-    $before = Get-RequestCount
-    (Open-Page) -and (Get-RequestCount) -eq $before
+    $before = Get-LineCount
+    (Open-Page) -and (Get-LineCount) -eq $before
 }
 
 function Start-ReleaseServer {
@@ -87,6 +92,14 @@ function Invoke-LikeUser([string]$Command) {
 function Invoke-PowerShell7([string]$Command) {
     & pwsh -NoProfile -Command $Command | Out-Host
     $LASTEXITCODE -eq 0
+}
+
+function Test-RefusedByAppControl {
+    $command = "`$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; " +
+        "try { irm $Releases/install.ps1 | iex } catch { `"`$_`" }"
+    $answer = & powershell.exe -NoProfile -Command $command | Out-String
+    Write-Host $answer
+    $answer -like '*Smart App Control*' -and -not (Test-Path $Program)
 }
 
 function New-Visitor {
@@ -118,6 +131,7 @@ function Install-LikeUser {
     try {
         Start-Sleep -Seconds 2
         $env:TETHERLESS_RELEASES = $Releases
+        Assert-That 'explains that app control does not allow it' { Test-RefusedByAppControl }
         Assert-That 'installs with one line' { Invoke-LikeUser "irm $Releases/install.ps1 | iex" }
         Assert-That 'installs again from PowerShell 7' { Invoke-PowerShell7 "irm $Releases/install.ps1 | iex" }
     } finally {
@@ -182,10 +196,50 @@ function Test-TrayRunning {
     [bool](Get-ServiceProcess 'tray.ps1')
 }
 
+function Stop-Watcher {
+    Get-ServiceProcess 'tetherless.ps1' | Stop-Process -Force
+}
+
+function Wait-ForQuietMinute {
+    while (((Get-ScheduledTaskInfo -TaskName 'Tetherless').NextRunTime - (Get-Date)).TotalSeconds -lt 40) {
+        Start-Sleep -Seconds 1
+    }
+}
+
+function Test-KilledWatcher {
+    Wait-ForQuietMinute
+    Stop-Watcher
+    Wait-Until 'notices that the watcher is gone' { -not (Get-ServiceProcess 'tetherless.ps1') } 5
+    Wait-Until 'is started again by the icon' { (Get-ServiceProcess 'tetherless.ps1') -and (Get-State) -eq 'on' } 25
+    Get-ServiceProcess 'tray.ps1' | Stop-Process -Force
+    Stop-Watcher
+    Wait-Until 'is started again without the icon' { (Get-ServiceProcess 'tetherless.ps1') -and (Get-State) -eq 'on' }
+    Wait-Until 'sends traffic through the phone after that' { Test-UsesPhone }
+}
+
+function Test-Crash {
+    Remove-Item $Hotspot
+    Stop-Process -Name 'sing-box' -Force
+    Wait-Until 'reports that the hotspot is gone after a crash' { (Get-State) -eq 'no-wifi' }
+    Assert-That 'goes out directly after the crash' { Test-SkipsPhone }
+    New-Item -ItemType File $Hotspot | Out-Null
+    Wait-Until 'turns on after the crash' { (Get-State) -eq 'on' }
+}
+
+function Test-Update {
+    Assert-That 'lets an ordinary user make the pause file read-only' {
+        Invoke-AsVisitor "-Command `"[IO.File]::SetAttributes('$ServiceDir\paused', 'ReadOnly')`""
+    }
+    Assert-That 'auto updates it anyway' { Invoke-Tetherless 'auto' }
+    Wait-Until 'sends traffic through the phone after the update' { Test-UsesPhone }
+    Wait-Until 'shows the icon after the update' { Test-TrayRunning }
+}
+
 function Test-NothingLeft {
     -not (Test-Path $ServiceDir) -and
     -not (Get-ScheduledTask -TaskName 'Tetherless*' -ErrorAction SilentlyContinue) -and
     -not (Get-Process -Name 'sing-box' -ErrorAction SilentlyContinue) -and
+    -not (Get-NetFirewallRule -DisplayName 'sing-tun*' -ErrorAction SilentlyContinue) -and
     -not (Test-TrayRunning)
 }
 
@@ -195,6 +249,7 @@ function Test-OrdinaryUser {
     Assert-That 'is paused by the ordinary user' { (Get-State) -eq 'paused' }
     Assert-That 'lets an ordinary user resume' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" resume" }
     Wait-Until 'is on again after the ordinary user' { (Get-State) -eq 'on' }
+    Assert-That 'doctor works for an ordinary user' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" doctor" }
     foreach ($name in 'tetherless.ps1', 'tray.ps1', 'sing-box.exe', 'config.json', 'run\state') {
         Assert-That "does not let an ordinary user change $name" {
             -not (Invoke-AsVisitor "-Command `"[IO.File]::OpenWrite('$ServiceDir\$name').Dispose()`"")
@@ -209,13 +264,14 @@ function Test-Everything {
     Assert-That 'goes out directly at first' { Open-Page }
     Assert-That 'auto turns it on' { Invoke-Tetherless 'auto' }
     Assert-That 'reports that it is on' { (Get-State) -eq 'on' }
-    Assert-That 'sends traffic through the phone' { Test-UsesPhone }
+    Wait-Until 'sends traffic through the phone' { Test-UsesPhone }
     Assert-That 'doctor finds nothing wrong' { Invoke-Tetherless 'doctor' }
     Assert-That 'doctor works from PowerShell 7' { Invoke-PowerShell7 'tetherless doctor' }
     Assert-That 'status works' { Invoke-Tetherless 'status' }
     Wait-Until 'shows the icon' { Test-TrayRunning }
     Start-Sleep -Seconds 3
     Save-Picture 'on'
+    Get-NetFirewallRule -DisplayName 'sing-tun*' | Format-Table DisplayName, Direction, Enabled | Out-Host
     Get-NetConnectionProfile | Format-Table Name, InterfaceAlias, IPv4Connectivity, IPv6Connectivity | Out-Host
 
     Assert-That 'pauses' { Invoke-Tetherless 'pause' }
@@ -240,11 +296,9 @@ function Test-Everything {
     Wait-Until 'turns on when the hotspot is back' { (Get-State) -eq 'on' }
 
     Show-Cost
-
-    Get-ServiceProcess 'tetherless.ps1' | Stop-Process -Force
-    Remove-Item "$ServiceDir\run\state"
-    Wait-Until 'starts again after it was killed' { (Get-State) -eq 'on' }
-    Assert-That 'sends traffic through the phone after that' { Test-UsesPhone }
+    Test-KilledWatcher
+    Test-Crash
+    Test-Update
 
     Assert-That 'manual removes automatic mode' { Invoke-Tetherless 'manual' }
     Assert-That 'leaves nothing behind' { Test-NothingLeft }

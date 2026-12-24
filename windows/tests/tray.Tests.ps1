@@ -18,7 +18,10 @@ Describe 'texts' {
 }
 
 Describe 'state' {
-    BeforeEach { $StateFile = "$TestDrive\state" }
+    BeforeEach {
+        $StateFile = "$TestDrive\state"
+        Mock Test-Watching { $true }
+    }
 
     It 'is missing without the service' {
         Get-State | Should -Be 'missing'
@@ -29,9 +32,27 @@ Describe 'state' {
         Get-State | Should -Be 'blocked'
     }
 
+    It 'is missing when the service does not run any more' {
+        [IO.File]::WriteAllText($StateFile, "on`n")
+        Mock Test-Watching { $false }
+        Get-State | Should -Be 'missing'
+    }
+
     It 'is missing when the report is unknown' {
         [IO.File]::WriteAllText($StateFile, "something new`n")
         Get-State | Should -Be 'missing'
+    }
+}
+
+Describe 'service' {
+    BeforeEach { $WatchTask = 'Tetherless is not installed' }
+
+    It 'does not run without its task' {
+        Test-Watching | Should -BeFalse
+    }
+
+    It 'cannot be started without its task' {
+        { Start-Watching } | Should -Not -Throw
     }
 }
 
@@ -56,6 +77,8 @@ Describe 'menu' {
         $StateFile = "$TestDrive\state"
         $PauseFile = "$TestDrive\paused"
         Remove-Item $PauseFile -ErrorAction SilentlyContinue
+        Mock Test-Watching { $true }
+        Mock Start-Watching { }
         $script:Tray = New-Tray 'en'
     }
 
@@ -95,6 +118,15 @@ Describe 'menu' {
         Update-Tray $script:Tray
         $script:Tray.Parts.Automatic.Enabled | Should -BeFalse
         $script:Tray.Parts.Automatic.Checked | Should -BeFalse
+    }
+
+    It 'starts the service when it does not run' {
+        [IO.File]::WriteAllText($StateFile, "on`n")
+        Update-Tray $script:Tray
+        Should -Invoke Start-Watching -Times 0
+        Mock Test-Watching { $false }
+        Update-Tray $script:Tray
+        Should -Invoke Start-Watching -Times 1 -Exactly
     }
 
     It 'pauses and resumes' {
