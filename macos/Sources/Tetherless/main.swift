@@ -1,0 +1,3 @@
+import TetherlessMenu
+
+MenuBarApp.main()

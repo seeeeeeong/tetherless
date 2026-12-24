@@ -7,9 +7,19 @@ class Tetherless < Formula
 
   depends_on "sing-box"
 
+  on_macos do
+    resource "menu-bar-app" do
+      url "@APP_URL@"
+      sha256 "@APP_SHA256@"
+    end
+  end
+
   def install
     bin.install "cli/tetherless"
     pkgshare.install "cli/config.example"
+    return unless OS.mac?
+
+    resource("menu-bar-app").stage { (pkgshare/"Tetherless.app").install Dir["*"] }
   end
 
   def caveats
@@ -18,6 +28,8 @@ class Tetherless < Formula
         https://github.com/seeeeeeong/tetherless/releases
       then run once:
         tetherless setup
+      After an upgrade, update automatic mode and the menu bar icon with:
+        tetherless auto
       Before uninstalling, turn automatic mode off:
         tetherless manual
     EOS

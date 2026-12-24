@@ -11,11 +11,13 @@ readonly PHONE=192.0.2.1
 readonly PHONE_ID=00000000-0000-4000-8000-000000000001
 readonly TUNNEL_DNS=172.19.0.2
 readonly ORIGINAL_DNS=203.0.113.53
-export WORK DAEMON_DIR PHONE TUNNEL_DNS
+readonly PAUSED="$DAEMON_DIR/control/paused"
+export WORK DAEMON_DIR PHONE TUNNEL_DNS PAUSED
 
 stub() {
-  { echo '#!/usr/bin/env bash'; cat; } >"$WORK/bin/$1"
-  chmod +x "$WORK/bin/$1"
+  { echo '#!/usr/bin/env bash'; cat; } >"$WORK/$1.new"
+  chmod +x "$WORK/$1.new"
+  mv "$WORK/$1.new" "$WORK/bin/$1"
 }
 
 create_stubs() {
@@ -24,6 +26,7 @@ create_stubs() {
   for name in route netstat dscacheutil killall pgrep; do stub "$name" <<<'exit 0'; done
   stub nohup <<<'exit 125'
   stub uname <<<'echo Darwin'
+  stub sw_vers <<<'echo 26.1'
   stub sudo <<'STUB'
 [[ $1 == -v ]] || exec "$@"
 STUB
@@ -34,9 +37,10 @@ STUB
 cat "$WORK/$1"
 STUB
   stub nc <<'STUB'
+reply=$(cat "$WORK/reply")
+[[ $1 != -z ]] || exec test -n "$reply"
 read -r command
 echo "$command" >>"$WORK/requests"
-reply=$(cat "$WORK/reply")
 [[ -n $reply ]] || exit 1
 [[ $command == status ]] && reply="running 1080 0"
 echo "$reply"
@@ -79,17 +83,18 @@ app() {
 
 install_cli() {
   mkdir -p "$CONFIG" "$RUN"
-  sed -e "s|/Library/|$WORK/Library/|g" -e 's/WATCH_SECONDS=3/WATCH_SECONDS=0.2/' -e 's/.EUID -eq 0/1 -eq 1/' \
-    "$CLI" >"$WORK/tetherless"
+  sed -e "s|\([=\"]\)/Library/|\1$WORK/Library/|g" -e 's/WATCH_SECONDS=3/WATCH_SECONDS=0.2/' \
+    -e 's/.EUID -eq 0/1 -eq 1/' "$CLI" >"$WORK/bin/tetherless"
   echo "PHONE_ID=$PHONE_ID" >"$CONFIG/config"
   echo "$ORIGINAL_DNS" >"$WORK/dns"
   : >"$WORK/requests"
   : >"$WORK/notifications"
   : >"$WORK/log"
+  mkdir -p "$WORK/home"
 }
 
 run_cli() {
-  XDG_CONFIG_HOME="$WORK/config" PATH="$WORK/bin:/usr/bin:/bin" bash "$WORK/tetherless" "$1"
+  HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" PATH="$WORK/bin:/usr/bin:/bin" bash "$WORK/bin/tetherless" "$1"
 }
 
 fail() {

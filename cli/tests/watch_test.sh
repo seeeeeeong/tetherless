@@ -7,10 +7,11 @@ readonly OTHER_PHONE=198.51.100.1
 readonly OTHER_ID=00000000-0000-4000-8000-000000000002
 watcher=
 dead=
+expected=
 
 start_watcher() {
   XDG_CONFIG_HOME="$WORK/config" PATH="$WORK/bin:/usr/bin:/bin" \
-    bash "$WORK/tetherless" watch >>"$WORK/log" 2>&1 &
+    bash "$WORK/bin/tetherless" watch >>"$WORK/log" 2>&1 &
   watcher=$!
 }
 
@@ -42,6 +43,19 @@ knows_the_app_is_back() {
   grep -q 'the app is back' "$WORK/log"
 }
 
+has_expected_state() {
+  [[ $(cat "$RUN/state" 2>/dev/null) == "$expected" ]]
+}
+
+reports() {
+  expected=$1
+  eventually "reports $1" has_expected_state
+}
+
+has_no_state() {
+  [[ ! -e $RUN/state ]]
+}
+
 stays() {
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     "$2" || fail "$1"
@@ -62,31 +76,62 @@ create_stubs
 install_cli
 
 app "$PHONE_ID"
-join "$PHONE" "ordinary Wi-Fi"
+leave
 start_watcher
+reports no-wifi
+join "$PHONE" "ordinary Wi-Fi"
+reports other-network
 stays "ignores networks that are not an Android hotspot" is_off
 [[ ! -s $WORK/requests ]] || fail "sends nothing to ordinary networks"
 echo "ok: sends nothing to ordinary networks"
 
-app "$OTHER_ID"
+app ""
 join "$PHONE" ANDROID_METERED
+reports app-closed
+app "$OTHER_ID"
+reports other-phone
 stays "ignores another phone running the app" is_off
-
+stub pgrep <<<'echo 1'
+reports other-tunnel
 app "$PHONE_ID"
+stays "leaves another sing-box alone" is_off
+stub pgrep <<<'exit 0'
+
 eventually "turns on when the phone answers" is_on
+reports on
 
 app ""
 stays "keeps blocking plain tethering after the app stops" is_on
 eventually "tells the user that the app stopped" is_notified_once
 stays "tells the user only once" is_notified_once
+reports blocked
 app "$PHONE_ID"
 eventually "continues when the app is back" knows_the_app_is_back
+reports on
+
+mkdir -p "${PAUSED%/*}"
+touch "$PAUSED"
+eventually "turns off when it is paused" is_off
+reports paused
+stays "stays off while it is paused" is_off
+rm "$PAUSED"
+eventually "turns on again when it is resumed" is_on
+reports on
+ln -s "$WORK/nowhere" "$PAUSED"
+eventually "takes a link for a pause without following it" is_off
+rm "$PAUSED"
+eventually "turns on again without the link" is_on
 
 leave
 eventually "turns off when the hotspot is gone" is_off
+reports no-wifi
 
-app "$PHONE_ID"
+stub nc <<<'while echo endless; do sleep 0.05; done'
 join "$PHONE" ANDROID_METERED
+reports other-phone
+echo "ok: is not held up by an endless answer"
+create_stubs
+app "$PHONE_ID"
 eventually "turns on again after rejoining" is_on
 join "$OTHER_PHONE" ANDROID_METERED
 eventually "follows the phone to a new address" is_on_at_new_address
@@ -105,3 +150,4 @@ join "$PHONE" ANDROID_METERED
 eventually "turns on before the shutdown check" is_on
 kill "$watcher"
 eventually "restores everything when it is stopped" is_off
+eventually "leaves no state behind" has_no_state

@@ -8,6 +8,10 @@ readonly DAEMON_LABEL=io.github.seeeeeeong.tetherless
 readonly DAEMON_PLIST=/Library/LaunchDaemons/$DAEMON_LABEL.plist
 readonly DAEMON_PARENT="/Library/Application Support"
 readonly DAEMON_DIR="$DAEMON_PARENT/tetherless"
+readonly CONTROL_DIR="$DAEMON_DIR/control"
+readonly PAUSE_FILE="$CONTROL_DIR/paused"
+readonly MENU_LABEL=$DAEMON_LABEL.menu
+readonly MENU_MACOS=14
 
 automation_installed() {
   [[ -f $DAEMON_PLIST ]]
@@ -24,6 +28,7 @@ readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
 readonly DNS_BACKUP="$RUN_DIR/dns-servers"
 readonly PHONE_FILE="$RUN_DIR/phone"
+readonly STATE_FILE="$RUN_DIR/state"
 readonly TUNNEL_ADDRESS=172.19.0.1
 readonly TUNNEL_DNS=172.19.0.2
 readonly TUN_INTERFACE=tetherless0
@@ -35,6 +40,7 @@ readonly TAILSCALE_ROUTE_KNOB=TS_BIND_TO_INTERFACE_BY_ROUTE=true
 readonly WAIT_SECONDS=20
 readonly WATCH_SECONDS=3
 readonly WATCH_MISSES=3
+readonly REPLY_BYTES=64
 readonly PROBE_URL=https://www.google.com/generate_204
 
 PROXY_PORT=1080
@@ -55,12 +61,14 @@ die() {
 
 usage() {
   cat >&2 <<USAGE
-usage: tetherless setup|on|off|auto|manual|status|doctor|version
+usage: tetherless setup|on|off|auto|pause|resume|manual|status|doctor|version
 
   setup    save the phone's hotspot (and on macOS offer Touch ID for sudo); run once
   on       join the hotspot, wait for the app and route all traffic through it
   off      restore routing and DNS, stop the app and leave the hotspot
   auto     turn on and off by itself with the phone's hotspot (macOS); join it before the first run
+  pause    stay off, even on the phone's hotspot, until tetherless resume (automatic mode)
+  resume   turn on by itself again
   manual   go back to tetherless on and off
   status   show the tunnel and the app on the phone
   doctor   find out why there is no internet and how to fix it
@@ -275,10 +283,69 @@ darwin_stop_daemon() {
   while sudo launchctl print "system/$DAEMON_LABEL" >/dev/null 2>&1; do sleep 0.5; done
 }
 
+darwin_menu_app() {
+  local app version
+  app="$(dirname "$0")/../share/tetherless/Tetherless.app"
+  version=$(sw_vers -productVersion)
+  ((${version%%.*} >= MENU_MACOS)) && [[ -d $app ]] && (cd "$app" && pwd)
+}
+
+darwin_menu_plist_path() {
+  echo "$HOME/Library/LaunchAgents/$MENU_LABEL.plist"
+}
+
+darwin_menu_plist() {
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$MENU_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$1/Contents/MacOS/Tetherless</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
+PLIST
+}
+
+darwin_stop_menu_app() {
+  local service
+  service="gui/$(id -u)/$MENU_LABEL"
+  launchctl bootout "$service" 2>/dev/null || true
+  while launchctl print "$service" >/dev/null 2>&1; do sleep 0.2; done
+}
+
+darwin_start_menu_app() {
+  local app plist
+  app=$(darwin_menu_app) || return 0
+  plist=$(darwin_menu_plist_path)
+  darwin_stop_menu_app
+  mkdir -p "$(dirname "$plist")"
+  darwin_menu_plist "$app" >"$plist"
+  launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null ||
+    say "the menu bar icon appears after you log in again"
+}
+
+darwin_remove_menu_app() {
+  darwin_stop_menu_app
+  rm -f "$(darwin_menu_plist_path)"
+}
+
 darwin_install_daemon() {
   local binary=$1
   darwin_stop_daemon
   sudo install -d -o root -g wheel -m 755 "$DAEMON_DIR" "$DAEMON_DIR/run"
+  sudo install -d -o "$(id -un)" -g staff -m 755 "$CONTROL_DIR"
+  rm -f "$PAUSE_FILE"
   sudo install -o root -g wheel -m 755 "$binary" "$DAEMON_DIR/sing-box"
   sudo install -o root -g wheel -m 755 "$0" "$DAEMON_DIR/tetherless"
   sudo install -o root -g wheel -m 644 "$CONFIG_FILE" "$DAEMON_DIR/config"
@@ -289,6 +356,7 @@ darwin_install_daemon() {
 }
 
 darwin_remove_daemon() {
+  darwin_remove_menu_app
   darwin_stop_daemon
   sudo rm -f "$DAEMON_PLIST"
   sudo rm -rf "$DAEMON_DIR"
@@ -464,7 +532,7 @@ control_port() {
 phone_request() {
   local host=$1 command=$2
   [[ -n $host ]] || return 1
-  platform request "$host" "$(control_port)" "$command"
+  platform request "$host" "$(control_port)" "$command" | head -c "$REPLY_BYTES"
 }
 
 saved_phone() {
@@ -644,16 +712,31 @@ release_phone() {
   sudo rm -f "$PHONE_FILE"
 }
 
+is_paused() {
+  [[ -L $PAUSE_FILE || -e $PAUSE_FILE ]]
+}
+
+is_not_paused() {
+  ! is_paused
+}
+
+automation_reached() {
+  case $1 in
+    on) is_running && platform dns_is_tunnel ;;
+    off) ! is_running ;;
+  esac
+}
+
 wait_for_automation() {
   local expected=$1 deadline=$((SECONDS + WAIT_SECONDS))
-  until [[ $(is_running && echo on || echo off) == "$expected" ]]; do
+  until automation_reached "$expected"; do
     ((SECONDS < deadline)) || return 1
     sleep 1
   done
 }
 
 automation_is_on() {
-  [[ $(bash "$DAEMON_DIR/tetherless" status 2>/dev/null) == "tetherless: on "* ]]
+  [[ $(bash "$DAEMON_DIR/tetherless" status 2>/dev/null) == "tetherless: on "* ]] && platform dns_is_tunnel
 }
 
 undo_failed_automation() {
@@ -666,15 +749,29 @@ app_is_running() {
   [[ $(phone_request "$1" status) == "running "* ]]
 }
 
+report_state() {
+  [[ $1 != "$reported" ]] || return 0
+  reported=$1
+  echo "$reported" >"$STATE_FILE.new"
+  mv "$STATE_FILE.new" "$STATE_FILE"
+}
+
+stop_watching() {
+  release_phone
+  rm -f "$STATE_FILE"
+}
+
 watch_app() {
   if app_is_running "$1"; then
     ((silent < WATCH_MISSES)) || say "the app is back"
     silent=0
+    report_state on
     return
   fi
   silent=$((silent + 1))
   ((silent == WATCH_MISSES)) || return 0
   say "the app stopped, so internet is blocked"
+  report_state blocked
   platform notify "The app on your phone stopped, so internet is paused. Open Tetherless on the phone to continue." || true
 }
 
@@ -690,27 +787,52 @@ watch_running_tunnel() {
   say "off, the hotspot is gone"
 }
 
+look_for_phone() {
+  local gateway=$1 id
+  [[ -n $gateway ]] || { echo no-wifi && return; }
+  platform on_android_hotspot || { echo other-network && return; }
+  [[ -z $(other_tunnels) ]] || { echo other-tunnel && return; }
+  id=$(phone_request "$gateway" id) || true
+  case $id in
+    "$PHONE_ID") echo ready ;;
+    "") echo app-closed ;;
+    *) echo other-phone ;;
+  esac
+}
+
 watch_for_phone() {
-  local gateway=$1
+  local gateway=$1 found
   misses=0
   silent=0
   [[ ! -f $DNS_BACKUP ]] || release_phone
-  [[ -n $gateway && -z $(other_tunnels) ]] || return 0
-  platform on_android_hotspot || return 0
-  [[ $(phone_request "$gateway" id) == "$PHONE_ID" ]] || return 0
-  tunnel_up "$gateway"
+  found=$(look_for_phone "$gateway")
+  if [[ $found == ready ]]; then
+    tunnel_up "$gateway"
+    found=on
+  fi
+  report_state "$found"
+}
+
+watch_paused() {
+  if is_running || [[ -f $DNS_BACKUP ]]; then
+    release_phone
+    say "off, it is paused"
+  fi
+  report_state paused
 }
 
 cmd_watch() {
-  local misses=0 silent=0 gateway
+  local misses=0 silent=0 reported="" gateway
   [[ $EUID -eq 0 ]] || die "watch is run by tetherless auto"
   load_config
   [[ -n $PHONE_ID ]] || die "PHONE_ID is missing. Run tetherless auto again."
   trap 'exit 0' TERM INT
-  trap release_phone EXIT
+  trap stop_watching EXIT
   while true; do
     gateway=$(platform gateway)
-    if is_running; then
+    if is_paused; then
+      watch_paused
+    elif is_running; then
       watch_running_tunnel "$gateway"
     else
       watch_for_phone "$gateway"
@@ -726,6 +848,7 @@ away_from_saved_phone() {
 update_automation() {
   sudo -v
   platform install_daemon "$1"
+  platform start_menu_app
   say "updated. It turns on by itself on the phone's hotspot."
 }
 
@@ -750,7 +873,27 @@ cmd_auto() {
     ((SECONDS < deadline)) || undo_failed_automation
     sleep 1
   done
+  platform start_menu_app
   say "on and automatic. From now on, join the phone's hotspot with the app open."
+}
+
+require_pausable_automation() {
+  [[ -d $CONTROL_DIR ]] || die "automatic mode still runs an older version. Run once: tetherless auto"
+}
+
+cmd_pause() {
+  automation_installed || die "pause is for automatic mode. Run: tetherless off"
+  require_pausable_automation
+  touch "$PAUSE_FILE"
+  wait_for_automation off || die "still on. See $DAEMON_DIR/watch.log"
+  say "paused. The phone's hotspot counts as tethering again until: tetherless resume"
+}
+
+cmd_resume() {
+  automation_installed || die "resume is for automatic mode. Run: tetherless on"
+  require_pausable_automation
+  rm -f "$PAUSE_FILE"
+  say "resumed. It turns on by itself on the phone's hotspot."
 }
 
 cmd_manual() {
@@ -785,6 +928,7 @@ cmd_on() {
   [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
   load_config
   if automation_installed; then
+    rm -f "$PAUSE_FILE"
     connect_phone
     wait_for_automation on || die "still off. See $DAEMON_DIR/watch.log"
     say "on"
@@ -817,7 +961,11 @@ report_automation() {
   automation_installed || return 0
   local installed
   installed=$(sed -n 's/^readonly VERSION=//p' "$DAEMON_DIR/tetherless")
-  echo "automatic: yes"
+  if is_paused; then
+    echo "automatic: paused; run tetherless resume"
+  else
+    echo "automatic: yes"
+  fi
   [[ $installed == "$VERSION" ]] || echo "automatic part is $installed; run tetherless auto to update it"
 }
 
@@ -872,7 +1020,8 @@ computer_reaches_internet() {
 check_automation() {
   automation_installed || return 0
   check "automatic mode is up to date" "run: tetherless auto" automation_is_current &&
-    check "this is the phone saved for automatic mode" "run: tetherless auto" phone_is_paired
+    check "this is the phone saved for automatic mode" "run: tetherless auto" phone_is_paired &&
+    check "automatic mode is not paused" "run: tetherless resume" is_not_paused
 }
 
 check_phone() {
@@ -907,6 +1056,8 @@ main() {
     on) cmd_on ;;
     off) cmd_off ;;
     auto) cmd_auto ;;
+    pause) cmd_pause ;;
+    resume) cmd_resume ;;
     manual) cmd_manual ;;
     watch) cmd_watch ;;
     status) cmd_status ;;
