@@ -5,18 +5,38 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew check :app:assembleRelease
-      - run: shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh packaging/homebrew/publish.sh
+      - run: shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh cli/tests/e2e/*.sh macos/package.sh packaging/homebrew/*.sh
       - run: cli/tests/watch_test.sh
       - run: cli/tests/doctor_test.sh
       - run: cli/tests/auto_test.sh
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cli/tests/watch_test.sh
+      - run: cli/tests/doctor_test.sh
+      - run: cli/tests/auto_test.sh
+      - run: swift test --package-path macos
+      - run: macos/package.sh
+      - run: cli/tests/e2e/macos.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-pictures
+          path: cli/tests/e2e/artifacts
