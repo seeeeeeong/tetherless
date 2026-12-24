@@ -8,7 +8,7 @@ $Work = Join-Path ([IO.Path]::GetTempPath()) 'tetherless-e2e'
 $Artifacts = Join-Path $PSScriptRoot 'artifacts'
 $Program = Join-Path $env:LOCALAPPDATA 'Programs\Tetherless'
 $ServiceDir = Join-Path $env:ProgramFiles 'Tetherless'
-$Hotspot = Join-Path $Work 'hotspot'
+$Hotspot = Join-Path $env:PUBLIC 'tetherless-hotspot'
 $PhoneLog = Join-Path $Work 'phone.log'
 $PhoneAddress = '127.0.0.2'
 $PhoneId = '00000000-0000-4000-8000-000000000001'
@@ -112,14 +112,17 @@ function New-Visitor {
 
 function Invoke-AsVisitor([string]$Arguments) {
     $options = @{
-        FilePath         = 'powershell.exe'
-        ArgumentList     = "-NoProfile -ExecutionPolicy Bypass $Arguments"
-        Credential       = $script:Visitor
-        WorkingDirectory = $env:SystemRoot
-        Wait             = $true
-        PassThru         = $true
+        FilePath               = 'powershell.exe'
+        ArgumentList           = "-NoProfile -ExecutionPolicy Bypass $Arguments"
+        Credential             = $script:Visitor
+        WorkingDirectory       = $env:SystemRoot
+        RedirectStandardOutput = "$Work\visitor.log"
+        Wait                   = $true
+        PassThru               = $true
     }
-    (Start-Process @options).ExitCode -eq 0
+    $process = Start-Process @options
+    Get-Content "$Work\visitor.log" | Out-Host
+    $process.ExitCode -eq 0
 }
 
 function Open-NewTerminal {
@@ -249,7 +252,15 @@ function Test-OrdinaryUser {
     Assert-That 'is paused by the ordinary user' { (Get-State) -eq 'paused' }
     Assert-That 'lets an ordinary user resume' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" resume" }
     Wait-Until 'is on again after the ordinary user' { (Get-State) -eq 'on' }
-    Assert-That 'doctor works for an ordinary user' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" doctor" }
+    Assert-That 'doctor works for an ordinary user' {
+        Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" doctor -UserConfig `"$env:PUBLIC\tetherless.json`""
+    }
+    Assert-That 'lets an ordinary user start the watcher' {
+        Invoke-AsVisitor "-Command `"Start-ScheduledTask -TaskName 'Tetherless'`""
+    }
+    foreach ($action in "Disable-ScheduledTask -TaskName 'Tetherless'", "Unregister-ScheduledTask -TaskName 'Tetherless' -Confirm:`$false") {
+        Assert-That "does not let an ordinary user run $action" { -not (Invoke-AsVisitor "-Command `"$action`"") }
+    }
     foreach ($name in 'tetherless.ps1', 'tray.ps1', 'sing-box.exe', 'config.json', 'run\state') {
         Assert-That "does not let an ordinary user change $name" {
             -not (Invoke-AsVisitor "-Command `"[IO.File]::OpenWrite('$ServiceDir\$name').Dispose()`"")
