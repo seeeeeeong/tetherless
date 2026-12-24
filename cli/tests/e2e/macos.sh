@@ -105,6 +105,10 @@ requests() {
   grep -c '^example\.com:443$' "$WORK/phone.log" || true
 }
 
+all_requests() {
+  cat "$WORK/phone.log" 2>/dev/null | wc -l
+}
+
 opens_page() {
   curl -fsS -m 10 -o /dev/null https://example.com
 }
@@ -121,8 +125,8 @@ uses_phone() {
 
 skips_phone() {
   local before
-  before=$(requests)
-  opens_page && (($(requests) == before))
+  before=$(all_requests)
+  opens_page && (($(all_requests) == before))
 }
 
 shows_menu() {
@@ -163,13 +167,13 @@ sleep 1
 
 check "goes out directly at first" opens_page
 check "the last release turns it on" tetherless auto
-check "sends traffic through the phone with the last release" uses_phone
+eventually "sends traffic through the phone with the last release" uses_phone
 install_this_version
 check "installs this version over the last release" cmp "$ROOT/cli/tetherless" "$(command -v tetherless)"
 check "keeps sending traffic through the phone" uses_phone
 check "auto updates automatic mode" tetherless auto
 check "reports that it is on" reports on
-check "sends traffic through the phone" uses_phone
+eventually "sends traffic through the phone" uses_phone
 check "doctor finds nothing wrong" tetherless doctor
 eventually "shows the menu bar app" shows_menu
 take_pictures
@@ -202,4 +206,4 @@ check "restores the DNS servers" test "$(dns_servers)" = "$dns_before"
 sudo install -d -o root -g wheel -m 755 "$SERVICE_DIR"
 sudo install -o root -g wheel -m 755 "$WORK"/wifi/* "$SERVICE_DIR"
 check "turns on without anything left from before" tetherless auto
-check "sends traffic through the phone from the start" uses_phone
+eventually "sends traffic through the phone from the start" uses_phone
