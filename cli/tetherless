@@ -35,6 +35,7 @@ readonly TAILSCALE_ROUTE_KNOB=TS_BIND_TO_INTERFACE_BY_ROUTE=true
 readonly WAIT_SECONDS=20
 readonly WATCH_SECONDS=3
 readonly WATCH_MISSES=3
+readonly PROBE_URL=https://www.google.com/generate_204
 
 PROXY_PORT=1080
 PROXY_HOST=
@@ -54,14 +55,15 @@ die() {
 
 usage() {
   cat >&2 <<USAGE
-usage: tetherless setup|on|off|auto|manual|status|version
+usage: tetherless setup|on|off|auto|manual|status|doctor|version
 
   setup    save the phone's hotspot (and on macOS offer Touch ID for sudo); run once
   on       join the hotspot, wait for the app and route all traffic through it
   off      restore routing and DNS, stop the app and leave the hotspot
-  auto     turn on and off by itself with the phone's hotspot (macOS); run while connected to it
+  auto     turn on and off by itself with the phone's hotspot (macOS); join it before the first run
   manual   go back to tetherless on and off
   status   show the tunnel and the app on the phone
+  doctor   find out why there is no internet and how to fix it
 
 Settings are read from $CONFIG_FILE (see config.example).
 USAGE
@@ -220,6 +222,18 @@ darwin_on_android_hotspot() {
   local packet
   packet=$(ipconfig getpacket "$(darwin_wifi_device)" 2>/dev/null) || return 1
   [[ $packet == *ANDROID_METERED* ]]
+}
+
+darwin_dns_is_tunnel() {
+  [[ $(networksetup -getdnsservers "$(darwin_wifi_service)") == "$TUNNEL_DNS" ]]
+}
+
+darwin_notify() {
+  local user
+  user=$(stat -f %Su /dev/console)
+  [[ $user != root ]] || return 0
+  launchctl asuser "$(id -u "$user")" sudo -u "$user" \
+    osascript -e "display notification \"$1\" with title \"Tetherless\"" >/dev/null
 }
 
 darwin_daemon_plist() {
@@ -382,6 +396,14 @@ linux_link_tunnel_routes() {
 
 linux_offer_tailscale_routing() {
   :
+}
+
+linux_on_android_hotspot() {
+  return 0
+}
+
+linux_dns_is_tunnel() {
+  [[ $(resolvectl dns "$TUN_INTERFACE" 2>/dev/null) == *"$TUNNEL_DNS"* ]]
 }
 
 linux_offer_automation() {
@@ -640,9 +662,26 @@ undo_failed_automation() {
   die "automatic mode did not start, so it was removed. Run: tetherless on"
 }
 
+app_is_running() {
+  [[ $(phone_request "$1" status) == "running "* ]]
+}
+
+watch_app() {
+  if app_is_running "$1"; then
+    ((silent < WATCH_MISSES)) || say "the app is back"
+    silent=0
+    return
+  fi
+  silent=$((silent + 1))
+  ((silent == WATCH_MISSES)) || return 0
+  say "the app stopped, so internet is blocked"
+  platform notify "The app on your phone stopped, so internet is paused. Open Tetherless on the phone to continue." || true
+}
+
 watch_running_tunnel() {
   if [[ $1 == "$(cat "$PHONE_FILE")" ]]; then
     misses=0
+    watch_app "$1"
     return
   fi
   misses=$((misses + 1))
@@ -654,6 +693,7 @@ watch_running_tunnel() {
 watch_for_phone() {
   local gateway=$1
   misses=0
+  silent=0
   [[ ! -f $DNS_BACKUP ]] || release_phone
   [[ -n $gateway && -z $(other_tunnels) ]] || return 0
   platform on_android_hotspot || return 0
@@ -662,7 +702,7 @@ watch_for_phone() {
 }
 
 cmd_watch() {
-  local misses=0 gateway
+  local misses=0 silent=0 gateway
   [[ $EUID -eq 0 ]] || die "watch is run by tetherless auto"
   load_config
   [[ -n $PHONE_ID ]] || die "PHONE_ID is missing. Run tetherless auto again."
@@ -679,12 +719,26 @@ cmd_watch() {
   done
 }
 
+away_from_saved_phone() {
+  automation_installed && [[ -n $PHONE_ID ]] && ! platform on_android_hotspot
+}
+
+update_automation() {
+  sudo -v
+  platform install_daemon "$1"
+  say "updated. It turns on by itself on the phone's hotspot."
+}
+
 cmd_auto() {
   [[ $PLATFORM == darwin ]] || die "tetherless auto supports macOS only"
   load_config
   local binary id
   binary=$(sing_box_path)
   id=$(phone_id)
+  if [[ -z $id ]] && away_from_saved_phone; then
+    update_automation "$binary"
+    return
+  fi
   [[ -n $id ]] || die "no answer from the phone. Join its hotspot, open the Tetherless app (0.7.0 or later) and try again."
   sudo -v
   set_config_value PHONE_ID "$id"
@@ -784,6 +838,68 @@ cmd_status() {
   fi
 }
 
+check() {
+  local label=$1 fix=$2
+  if "${@:3}"; then
+    echo "ok    $label"
+    return
+  fi
+  echo "FAIL  $label"
+  echo "      fix: $fix"
+  return 1
+}
+
+on_wifi() {
+  [[ -n $(proxy_host) ]]
+}
+
+automation_is_current() {
+  cmp -s "$0" "$DAEMON_DIR/tetherless"
+}
+
+phone_is_paired() {
+  [[ $(phone_request "$(proxy_host)" id) == "$(sed -n 's/^PHONE_ID=//p' "$DAEMON_DIR/config")" ]]
+}
+
+phone_reaches_internet() {
+  curl -s -o /dev/null -m 8 --socks5-hostname "$(proxy_host):$PROXY_PORT" "$PROBE_URL"
+}
+
+computer_reaches_internet() {
+  curl -s -o /dev/null -m 8 "$PROBE_URL"
+}
+
+check_automation() {
+  automation_installed || return 0
+  check "automatic mode is up to date" "run: tetherless auto" automation_is_current &&
+    check "this is the phone saved for automatic mode" "run: tetherless auto" phone_is_paired
+}
+
+check_phone() {
+  check "connected to Wi-Fi" "turn on the phone's hotspot and join it" on_wifi &&
+    check "the Wi-Fi is an Android hotspot" "join the phone's hotspot" platform on_android_hotspot &&
+    check "the app is running on the phone" "open Tetherless on the phone and turn it on with the power button" \
+      app_is_running "$(proxy_host)" &&
+    check "the phone has mobile data" "turn on mobile data on the phone and check its signal" phone_reaches_internet
+}
+
+check_tunnel() {
+  local restart="run: tetherless off, then tetherless on" start="run: tetherless on"
+  if automation_installed; then
+    restart="run: tetherless auto"
+    start="wait ten seconds; if it stays off, run: tetherless auto"
+  fi
+  check "the tunnel is on" "$start" is_running &&
+    check "names are looked up through the tunnel" "$restart" platform dns_is_tunnel &&
+    check "this computer reaches the internet" "$restart" computer_reaches_internet
+}
+
+cmd_doctor() {
+  load_config
+  check_phone && check_automation && check_tunnel || exit 1
+  say "everything works"
+}
+
 main() {
   [[ $# -eq 1 ]] || usage
   case $1 in
@@ -794,6 +910,7 @@ main() {
     manual) cmd_manual ;;
     watch) cmd_watch ;;
     status) cmd_status ;;
+    doctor) cmd_doctor ;;
     version) echo "tetherless $VERSION" ;;
     *) usage ;;
   esac
