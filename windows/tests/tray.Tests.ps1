@@ -102,9 +102,9 @@ Describe 'menu' {
         Update-Tray $script:Tray
         $script:Tray.Parts.Automatic.Checked | Should -BeTrue
         Switch-Automatic
-        Test-Path $PauseFile | Should -BeTrue
+        Test-Paused | Should -BeTrue
         $script:Tray.Parts.Automatic.Checked | Should -BeFalse
         Switch-Automatic
-        Test-Path $PauseFile | Should -BeFalse
+        Test-Paused | Should -BeFalse
     }
 }

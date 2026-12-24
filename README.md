@@ -51,7 +51,7 @@ Run `tetherless auto` again after updating tetherless or changing its settings; 
 
 ### Windows (beta)
 
-Needs Windows 10 (1803) or later. Open PowerShell and run:
+Needs Windows 10 (1809) or later. Open PowerShell and run:
 
 ```powershell
 irm https://github.com/seeeeeeong/tetherless/releases/latest/download/install.ps1 | iex

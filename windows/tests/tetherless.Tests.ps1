@@ -76,10 +76,10 @@ Describe 'sing-box settings' {
 
 Describe 'watching' {
     BeforeEach {
-        New-Item -ItemType Directory -Force "$TestDrive\run", "$TestDrive\control" | Out-Null
+        New-Item -ItemType Directory -Force "$TestDrive\run" | Out-Null
         $StateFile = "$TestDrive\run\state"
         $WatchLog = "$TestDrive\run\watch.log"
-        $PauseFile = "$TestDrive\control\paused"
+        $PauseFile = "$TestDrive\paused"
         Remove-Item $StateFile, $WatchLog, $PauseFile -ErrorAction SilentlyContinue
         $Settings = Read-Configuration "$TestDrive\nothing.json"
         $Settings.PhoneId = $PhoneId
@@ -188,11 +188,11 @@ Describe 'watching' {
     It 'stays off while it is paused' {
         Join-Network 'Phone'
         Step
-        New-Item $PauseFile | Out-Null
+        Set-Pause $true
         Step 2
         $script:On | Should -BeFalse
         Get-State | Should -Be 'paused'
-        Remove-Item $PauseFile
+        Set-Pause $false
         Step
         Get-State | Should -Be 'on'
     }

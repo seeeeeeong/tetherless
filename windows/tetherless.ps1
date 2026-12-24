@@ -9,7 +9,10 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 $Version = '0.7.0'
-$ServiceDir = Join-Path $env:ProgramFiles 'Tetherless'
+$SystemDir = [Environment]::SystemDirectory
+$PowerShell = Join-Path $SystemDir 'WindowsPowerShell\v1.0\powershell.exe'
+$ProgramFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$ServiceDir = Join-Path $ProgramFiles 'Tetherless'
 $ServiceConfig = Join-Path $ServiceDir 'config.json'
 $ServiceFiles = 'tetherless.ps1', 'tray.ps1', 'sing-box.exe'
 $SingBox = Join-Path $ServiceDir 'sing-box.exe'
@@ -18,8 +21,7 @@ $StateFile = Join-Path $RunDir 'state'
 $WatchLog = Join-Path $RunDir 'watch.log'
 $SingBoxConfig = Join-Path $RunDir 'sing-box.json'
 $SingBoxLog = Join-Path $RunDir 'sing-box.log'
-$ControlDir = Join-Path $ServiceDir 'control'
-$PauseFile = Join-Path $ControlDir 'paused'
+$PauseFile = Join-Path $ServiceDir 'paused'
 $WatchTask = 'Tetherless'
 $TrayTask = 'Tetherless Icon'
 $NormalPriority = 4
@@ -248,6 +250,15 @@ function Test-TunnelRunning {
     [bool](Get-OwnSingBox)
 }
 
+function Test-Paused {
+    $file = New-Object IO.FileInfo $PauseFile
+    $file.Exists -and $file.Length -gt 0
+}
+
+function Set-Pause([bool]$Paused) {
+    [IO.File]::WriteAllText($PauseFile, $(if ($Paused) { 'paused' } else { '' }))
+}
+
 function Write-State($Watch, [string]$State) {
     if ($Watch.State -eq $State) { return }
     $Watch.State = $State
@@ -312,7 +323,7 @@ function Watch-Pause($Watch) {
 }
 
 function Step-Watch($Settings, $Watch) {
-    if (Test-Path -LiteralPath $PauseFile) {
+    if (Test-Paused) {
         Watch-Pause $Watch
         return
     }
@@ -388,7 +399,7 @@ function Invoke-Elevated([string]$Task) {
         "-UserConfig `"$UserConfig`" -Report `"$output`""
     Write-Message 'asking Windows for permission'
     try {
-        $process = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $arguments -Wait -PassThru
+        $process = Start-Process $PowerShell -Verb RunAs -WindowStyle Hidden -ArgumentList $arguments -Wait -PassThru
         Get-Content -LiteralPath $output | ForEach-Object { Write-Line $_ }
         if ($process.ExitCode -ne 0) { throw 'the administrator part failed' }
     } finally {
@@ -411,14 +422,15 @@ function Stop-ServiceTask {
 }
 
 function Copy-ServiceFile {
-    New-Item -ItemType Directory -Force -Path $RunDir, $ControlDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
     foreach ($file in $ServiceFiles) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $ServiceDir -Force
     }
     Copy-Item -LiteralPath $UserConfig -Destination $ServiceConfig -Force
-    & icacls.exe $ControlDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-    [IO.File]::Delete($PauseFile)
     [IO.File]::Delete($StateFile)
+    Set-Pause $false
+    & (Join-Path $SystemDir 'icacls.exe') $PauseFile /grant '*S-1-5-32-545:(R,W)' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "could not open $PauseFile for the users of this PC" }
 }
 
 function New-TaskSetting {
@@ -430,7 +442,7 @@ function Register-WatchTask {
     $script = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ServiceDir\tetherless.ps1`" watch"
     $everyMinute = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $WatchTask -Force `
-        -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $script) `
+        -Action (New-ScheduledTaskAction -Execute $PowerShell -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtStartup), $everyMinute `
         -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) `
         -Settings (New-TaskSetting) | Out-Null
@@ -438,9 +450,9 @@ function Register-WatchTask {
 }
 
 function Register-TrayTask {
-    $script = "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ServiceDir\tray.ps1`""
+    $script = "--headless $PowerShell -NoProfile -ExecutionPolicy Bypass -File `"$ServiceDir\tray.ps1`""
     Register-ScheduledTask -TaskName $TrayTask -Force `
-        -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $script) `
+        -Action (New-ScheduledTaskAction -Execute (Join-Path $SystemDir 'conhost.exe') -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
         -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) `
         -Settings (New-TaskSetting) | Out-Null
@@ -491,14 +503,14 @@ function Invoke-Auto {
 
 function Invoke-Pause {
     if (-not (Test-Installed)) { throw 'pause is for automatic mode. Run: tetherless auto' }
-    New-Item -ItemType File -Force -Path $PauseFile | Out-Null
+    Set-Pause $true
     if (-not (Wait-ForState 'paused')) { throw "still on. See $WatchLog" }
     Write-Message "paused. The phone's hotspot counts as tethering again until: tetherless resume"
 }
 
 function Invoke-Resume {
     if (-not (Test-Installed)) { throw 'resume is for automatic mode. Run: tetherless auto' }
-    Remove-Item -LiteralPath $PauseFile -ErrorAction SilentlyContinue
+    Set-Pause $false
     Write-Message "resumed. It turns on by itself on the phone's hotspot."
 }
 
@@ -558,7 +570,7 @@ function Confirm-Service($Settings, $Wifi) {
     Confirm-Check 'this is the phone saved for automatic mode' 'run: tetherless auto' {
         (Get-PhoneId $Wifi.Gateway $Settings.Port) -eq (Read-Configuration $ServiceConfig).PhoneId
     }
-    Confirm-Check 'automatic mode is not paused' 'run: tetherless resume' { -not (Test-Path -LiteralPath $PauseFile) }
+    Confirm-Check 'automatic mode is not paused' 'run: tetherless resume' { -not (Test-Paused) }
     Confirm-Check 'no other sing-box is running' 'quit it; Tetherless turns on by itself' { (Get-State) -ne 'other-tunnel' }
     Confirm-Check 'the tunnel is on' "wait ten seconds; if it stays off, see $WatchLog" { (Get-State) -eq 'on' }
     Confirm-Check 'this PC reaches the internet' 'run: tetherless auto' { Test-Url '-4' }

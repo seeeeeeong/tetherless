@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $StateFile = Join-Path $PSScriptRoot 'run\state'
-$PauseFile = Join-Path $PSScriptRoot 'control\paused'
+$PauseFile = Join-Path $PSScriptRoot 'paused'
 $HelpUrl = 'https://github.com/seeeeeeong/tetherless#no-internet'
 $ThemeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $RefreshMilliseconds = 2000
@@ -48,6 +48,11 @@ function Get-Text([string]$Language) {
 function Get-State {
     $state = "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim()
     if ($Texts['en'].ContainsKey($state)) { $state } else { 'missing' }
+}
+
+function Test-Paused {
+    $file = New-Object IO.FileInfo $PauseFile
+    $file.Exists -and $file.Length -gt 0
 }
 
 function Get-Look([string]$State) {
@@ -118,11 +123,7 @@ function New-Menu($Text) {
 }
 
 function Switch-Automatic {
-    if (Test-Path -LiteralPath $PauseFile) {
-        Remove-Item -LiteralPath $PauseFile
-    } else {
-        New-Item -ItemType File -Path $PauseFile | Out-Null
-    }
+    [IO.File]::WriteAllText($PauseFile, $(if (Test-Paused) { '' } else { 'paused' }))
     Update-Tray $script:Tray
 }
 
@@ -141,7 +142,7 @@ function Show-Detail($Lines, [string]$Text) {
 function Update-Tray($Tray) {
     $state = Get-State
     $Tray.Parts.Automatic.Enabled = $state -ne 'missing'
-    $Tray.Parts.Automatic.Checked = $state -ne 'missing' -and -not (Test-Path -LiteralPath $PauseFile)
+    $Tray.Parts.Automatic.Checked = $state -ne 'missing' -and -not (Test-Paused)
     if ($state -eq $Tray.State) { return }
     $Tray.State = $state
     $title, $detail = $Tray.Text[$state]

@@ -15,6 +15,7 @@ $PhoneId = '00000000-0000-4000-8000-000000000001'
 $Releases = 'http://127.0.0.1:8099'
 $Interface = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
 $script:Phone = $null
+$script:Visitor = $null
 
 function Assert-That([string]$Label, [scriptblock]$Test) {
     if (-not (& $Test)) { throw "FAIL: $Label" }
@@ -83,6 +84,31 @@ function Invoke-LikeUser([string]$Command) {
     $LASTEXITCODE -eq 0
 }
 
+function Invoke-PowerShell7([string]$Command) {
+    & pwsh -NoProfile -Command $Command | Out-Host
+    $LASTEXITCODE -eq 0
+}
+
+function New-Visitor {
+    $password = New-Object Security.SecureString
+    "aA1!$([Guid]::NewGuid())".ToCharArray() | ForEach-Object { $password.AppendChar($_) }
+    New-LocalUser -Name 'visitor' -Password $password | Out-Null
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member 'visitor'
+    New-Object Management.Automation.PSCredential 'visitor', $password
+}
+
+function Invoke-AsVisitor([string]$Arguments) {
+    $options = @{
+        FilePath         = 'powershell.exe'
+        ArgumentList     = "-NoProfile -ExecutionPolicy Bypass $Arguments"
+        Credential       = $script:Visitor
+        WorkingDirectory = $env:SystemRoot
+        Wait             = $true
+        PassThru         = $true
+    }
+    (Start-Process @options).ExitCode -eq 0
+}
+
 function Open-NewTerminal {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
@@ -93,7 +119,7 @@ function Install-LikeUser {
         Start-Sleep -Seconds 2
         $env:TETHERLESS_RELEASES = $Releases
         Assert-That 'installs with one line' { Invoke-LikeUser "irm $Releases/install.ps1 | iex" }
-        Assert-That 'installs again over itself' { Invoke-LikeUser "irm $Releases/install.ps1 | iex" }
+        Assert-That 'installs again from PowerShell 7' { Invoke-PowerShell7 "irm $Releases/install.ps1 | iex" }
     } finally {
         Stop-Process -Id $server.Id -Force
     }
@@ -163,12 +189,29 @@ function Test-NothingLeft {
     -not (Test-TrayRunning)
 }
 
+function Test-OrdinaryUser {
+    $script:Visitor = New-Visitor
+    Assert-That 'lets an ordinary user pause' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" pause" }
+    Assert-That 'is paused by the ordinary user' { (Get-State) -eq 'paused' }
+    Assert-That 'lets an ordinary user resume' { Invoke-AsVisitor "-File `"$ServiceDir\tetherless.ps1`" resume" }
+    Wait-Until 'is on again after the ordinary user' { (Get-State) -eq 'on' }
+    foreach ($name in 'tetherless.ps1', 'tray.ps1', 'sing-box.exe', 'config.json', 'run\state') {
+        Assert-That "does not let an ordinary user change $name" {
+            -not (Invoke-AsVisitor "-Command `"[IO.File]::OpenWrite('$ServiceDir\$name').Dispose()`"")
+        }
+    }
+    foreach ($action in "WriteAllText('$ServiceDir\new', '')", "Delete('$ServiceDir\paused')") {
+        Assert-That "does not let an ordinary user $action" { -not (Invoke-AsVisitor "-Command `"[IO.File]::$action`"") }
+    }
+}
+
 function Test-Everything {
     Assert-That 'goes out directly at first' { Open-Page }
     Assert-That 'auto turns it on' { Invoke-Tetherless 'auto' }
     Assert-That 'reports that it is on' { (Get-State) -eq 'on' }
     Assert-That 'sends traffic through the phone' { Test-UsesPhone }
     Assert-That 'doctor finds nothing wrong' { Invoke-Tetherless 'doctor' }
+    Assert-That 'doctor works from PowerShell 7' { Invoke-PowerShell7 'tetherless doctor' }
     Assert-That 'status works' { Invoke-Tetherless 'status' }
     Wait-Until 'shows the icon' { Test-TrayRunning }
     Start-Sleep -Seconds 3
@@ -180,6 +223,7 @@ function Test-Everything {
     Assert-That 'resumes' { Invoke-Tetherless 'resume' }
     Wait-Until 'turns on again' { (Get-State) -eq 'on' }
     Wait-Until 'sends traffic through the phone again' { Test-UsesPhone }
+    Test-OrdinaryUser
 
     Stop-Phone
     Wait-Until 'reports that the app stopped' { (Get-State) -eq 'blocked' }
