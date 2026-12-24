@@ -8,7 +8,7 @@ Tetherless lets a Mac (or, experimentally, a Linux machine) on an Android phone'
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `socks`  | Pure Kotlin/JVM SOCKS5 server (RFC 1928, optional RFC 1929): `domain` (with the `OutboundNetwork` port), `protocol` codecs, `server` relays, `ClientPolicy`, `Timeouts`. No Android code |
 | `app`    | Android app: `MainActivity` starts the proxy when opened; foreground `ProxyService` owns a `ProxySession` (`Socks5Server`, `ControlServer` on port + 1, `CellularNetwork` as the `OutboundNetwork` adapter, `HotspotMonitor` with an `AbsenceTimer` that stops the service after the hotspot is gone for five minutes); `HotspotClientPolicy`, `ProxySettings` (port), Compose screen (design A: power ring, status chips, settings sheet) |
-| `cli`    | `tetherless` (setup, on, off, auto, manual, status, version): `setup` saves the hotspot SSID (password in the keychain or keyring) and offers Touch ID for sudo on macOS; `on` joins the hotspot, waits for the app, renders a sing-box TUN config and points DNS into the tunnel; `off` undoes it, sends `stop` to the app and leaves the hotspot. `auto` installs a macOS launchd daemon that runs the internal `watch` command from root-owned copies in `/Library/Application Support/tetherless`, and `manual` removes it. Platform specifics live in `darwin_*` and `linux_*` functions called through `platform` |
+| `cli`    | `tetherless` (setup, on, off, auto, manual, status, doctor, version): `setup` saves the hotspot SSID (password in the keychain or keyring) and offers Touch ID for sudo on macOS; `on` joins the hotspot, waits for the app, renders a sing-box TUN config and points DNS into the tunnel; `off` undoes it, sends `stop` to the app and leaves the hotspot. `auto` installs a macOS launchd daemon that runs the internal `watch` command from root-owned copies in `/Library/Application Support/tetherless`, and `manual` removes it. Platform specifics live in `darwin_*` and `linux_*` functions called through `platform` |
 | `packaging/homebrew` | Formula template and `publish.sh`, which the release workflow runs to update `seeeeeeong/homebrew-tap` through the `TAP_DEPLOY_KEY` deploy key |
 | `docs`   | Design write-up |
 | `config` | detekt rules shared by both Gradle modules                                                                                                           |
@@ -22,7 +22,7 @@ One TCP request: `Socks5Server` accepts if the `ClientPolicy` allows the client 
 ## Commands
 
 ```bash
-make check                        # ./gradlew check (tests, detekt, Android lint), shellcheck and the CLI watcher test
+make check                        # ./gradlew check (tests, detekt, Android lint), shellcheck and the CLI tests
 ./gradlew :app:assembleRelease    # app/build/outputs/apk/release/tetherless-release.apk
 make install PREFIX=$HOME/.local  # installs cli/tetherless
 ```
@@ -34,5 +34,5 @@ make install PREFIX=$HOME/.local  # installs cli/tetherless
 - The proxy runs in the app process on purpose. Do not spawn a child process for it: Android's phantom process killer stops child processes of background apps.
 - Do not set `SO_RCVBUF`/`SO_SNDBUF` on TCP sockets; it turns off Linux buffer autotuning.
 - Release signing comes only from `TETHERLESS_KEYSTORE*` environment variables (GitHub secrets in `release.yml`). Never commit keystores.
-- Tests live in `socks/src/test` and `app/src/test` (plain JVM code only) and mirror the source packages. Server behaviour is tested end to end over loopback sockets. `cli/tests/watch_test.sh` runs the watcher against stubbed system commands and never touches the real network. Use documentation or private address ranges in tests, never real addresses.
+- Tests live in `socks/src/test` and `app/src/test` (plain JVM code only) and mirror the source packages. Server behaviour is tested end to end over loopback sockets. `cli/tests` runs the watcher and the doctor against stubbed system commands (`sandbox.sh`) and never touches the real network. Use documentation or private address ranges in tests, never real addresses.
 - Commit messages follow Conventional Commits. Work on a branch and open a PR; squash-merge with the noreply author email.

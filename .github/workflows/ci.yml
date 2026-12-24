@@ -16,5 +16,6 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew check :app:assembleRelease
-      - run: shellcheck cli/tetherless cli/tests/watch_test.sh packaging/homebrew/publish.sh
+      - run: shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh packaging/homebrew/publish.sh
       - run: cli/tests/watch_test.sh
+      - run: cli/tests/doctor_test.sh
