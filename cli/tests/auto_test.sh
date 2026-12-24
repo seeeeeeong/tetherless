@@ -55,10 +55,18 @@ shows_the_menu() {
     grep -q "<string>$MENU_APP/Contents/MacOS/Tetherless</string>" "$MENU_PLIST"
 }
 
+has_no_menu() {
+  [[ ! -e $MENU_PLIST && ! -e $WORK/menu ]]
+}
+
+leaves_nothing() {
+  [[ ! -e $PLIST && ! -e $DAEMON_DIR ]] && has_no_menu
+}
+
 refuses() {
   local report
-  report=$(run_cli auto 2>&1) && fail "$1"
-  [[ $report == *"no answer from the phone"* ]] || fail "$1, got: $report"
+  report=$(run_cli "$2" 2>&1) && fail "$1"
+  [[ $report == *"$3"* ]] || fail "$1, got: $report"
   echo "ok: $1"
 }
 
@@ -98,7 +106,7 @@ mkdir -p "$(dirname "$PLIST")"
 : >"$CONFIG/config"
 leave
 app ""
-refuses "needs the phone the first time"
+refuses "needs the phone the first time" auto "no answer from the phone"
 [[ ! -e $PLIST && ! -e $INSTALLED ]] || fail "installs nothing without the phone"
 echo "ok: installs nothing without the phone"
 
@@ -106,8 +114,7 @@ join "$PHONE" ANDROID_METERED
 app "$PHONE_ID"
 succeeds "installs and turns on with the phone" "on and automatic"
 eventually "routes traffic through the phone" is_on
-[[ ! -e $MENU_PLIST ]] || fail "works without the menu bar app"
-echo "ok: works without the menu bar app"
+holds "works without the menu bar app" has_no_menu
 
 replies "pauses" pause "paused"
 is_off || fail "is off right after pausing"
@@ -121,15 +128,23 @@ is_on || fail "is on right after on"
 echo "ok: is on right after on"
 
 mkdir -p "$MENU_APP/Contents/MacOS"
+stub sw_vers <<<'echo 13.7.8'
+succeeds "turns on where the menu bar app cannot run" "on and automatic"
+holds "leaves the menu bar app out there" has_no_menu
+stub sw_vers <<<'echo 14.0'
 run_cli pause >/dev/null
 succeeds "turns on again when it was paused" "on and automatic"
 holds "puts the app in the menu bar" shows_the_menu
 succeeds "installs over a running menu bar app" "on and automatic"
 holds "keeps one app in the menu bar" shows_the_menu
 
+rm -rf "$DAEMON_DIR/control"
+refuses "asks for the update before pausing" pause "tetherless auto"
+refuses "asks for the update before resuming" resume "tetherless auto"
+
 echo "# outdated" >>"$INSTALLED"
 app ""
-refuses "asks to open the app while on the hotspot"
+refuses "asks to open the app while on the hotspot" auto "no answer from the phone"
 is_on || fail "keeps blocking plain tethering when it refuses"
 echo "ok: keeps blocking plain tethering when it refuses"
 
@@ -142,5 +157,4 @@ eventually "still knows the phone after the update" is_on
 
 replies "goes back to manual" manual "manual"
 is_off || fail "is off in manual mode"
-[[ ! -e $PLIST && ! -e $MENU_PLIST && ! -e $WORK/menu && ! -e $DAEMON_DIR ]] || fail "leaves nothing behind"
-echo "ok: leaves nothing behind"
+holds "leaves nothing behind" leaves_nothing

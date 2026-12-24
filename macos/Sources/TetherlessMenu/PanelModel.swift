@@ -60,4 +60,8 @@ public final class PanelModel {
         guard connection == .on, !Task.isCancelled else { return }
         hasInternet = reached
     }
+
+    func forgetInternet() {
+        hasInternet = nil
+    }
 }

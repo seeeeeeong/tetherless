@@ -14,7 +14,8 @@ install:
 
 uninstall:
 	rm -f "$(BINDIR)/tetherless"
-	rm -rf "$(DATADIR)"
+	rm -rf "$(DATADIR)/Tetherless.app"
+	rmdir "$(DATADIR)" 2>/dev/null || true
 
 check:
 	./gradlew check

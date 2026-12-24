@@ -54,6 +54,13 @@ struct PanelModelTests {
         #expect(model.message == .on)
     }
 
+    @Test func forgetsTheInternetCheckWhenThePanelCloses() async {
+        let model = PanelModel(service: service.service, reachesInternet: { false })
+        await model.checkInternet()
+        model.forgetInternet()
+        #expect(model.message == .on)
+    }
+
     @Test func checksTheInternetOnlyThroughThePhone() async throws {
         try service.report("other-network")
         let model = PanelModel(service: service.service, reachesInternet: { false })

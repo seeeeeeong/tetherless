@@ -11,6 +11,7 @@ readonly DAEMON_DIR="$DAEMON_PARENT/tetherless"
 readonly CONTROL_DIR="$DAEMON_DIR/control"
 readonly PAUSE_FILE="$CONTROL_DIR/paused"
 readonly MENU_LABEL=$DAEMON_LABEL.menu
+readonly MENU_MACOS=14
 
 automation_installed() {
   [[ -f $DAEMON_PLIST ]]
@@ -39,6 +40,7 @@ readonly TAILSCALE_ROUTE_KNOB=TS_BIND_TO_INTERFACE_BY_ROUTE=true
 readonly WAIT_SECONDS=20
 readonly WATCH_SECONDS=3
 readonly WATCH_MISSES=3
+readonly REPLY_BYTES=64
 readonly PROBE_URL=https://www.google.com/generate_204
 
 PROXY_PORT=1080
@@ -282,9 +284,10 @@ darwin_stop_daemon() {
 }
 
 darwin_menu_app() {
-  local app
+  local app version
   app="$(dirname "$0")/../share/tetherless/Tetherless.app"
-  [[ -d $app ]] && (cd "$app" && pwd)
+  version=$(sw_vers -productVersion)
+  ((${version%%.*} >= MENU_MACOS)) && [[ -d $app ]] && (cd "$app" && pwd)
 }
 
 darwin_menu_plist_path() {
@@ -529,7 +532,7 @@ control_port() {
 phone_request() {
   local host=$1 command=$2
   [[ -n $host ]] || return 1
-  platform request "$host" "$(control_port)" "$command"
+  platform request "$host" "$(control_port)" "$command" | head -c "$REPLY_BYTES"
 }
 
 saved_phone() {
@@ -710,7 +713,7 @@ release_phone() {
 }
 
 is_paused() {
-  [[ -e $PAUSE_FILE ]]
+  [[ -L $PAUSE_FILE || -e $PAUSE_FILE ]]
 }
 
 is_not_paused() {
@@ -874,8 +877,13 @@ cmd_auto() {
   say "on and automatic. From now on, join the phone's hotspot with the app open."
 }
 
+require_pausable_automation() {
+  [[ -d $CONTROL_DIR ]] || die "automatic mode still runs an older version. Run once: tetherless auto"
+}
+
 cmd_pause() {
   automation_installed || die "pause is for automatic mode. Run: tetherless off"
+  require_pausable_automation
   touch "$PAUSE_FILE"
   wait_for_automation off || die "still on. See $DAEMON_DIR/watch.log"
   say "paused. The phone's hotspot counts as tethering again until: tetherless resume"
@@ -883,6 +891,7 @@ cmd_pause() {
 
 cmd_resume() {
   automation_installed || die "resume is for automatic mode. Run: tetherless on"
+  require_pausable_automation
   rm -f "$PAUSE_FILE"
   say "resumed. It turns on by itself on the phone's hotspot."
 }

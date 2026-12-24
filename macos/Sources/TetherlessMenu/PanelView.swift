@@ -23,8 +23,9 @@ struct PanelView: View {
         }
         .padding(16)
         .frame(width: 300)
-        .task(id: model.connection) { await model.checkInternet() }
+        .task(id: model.connection) { await followInternet() }
         .task { await followTraffic() }
+        .onDisappear { model.forgetInternet() }
     }
 
     private var header: some View {
@@ -52,6 +53,13 @@ struct PanelView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
+    }
+
+    private func followInternet() async {
+        while !Task.isCancelled {
+            await model.checkInternet()
+            try? await Task.sleep(for: .seconds(10))
+        }
     }
 
     private func followTraffic() async {

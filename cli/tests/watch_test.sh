@@ -117,12 +117,21 @@ stays "stays off while it is paused" is_off
 rm "$PAUSED"
 eventually "turns on again when it is resumed" is_on
 reports on
+ln -s "$WORK/nowhere" "$PAUSED"
+eventually "takes a link for a pause without following it" is_off
+rm "$PAUSED"
+eventually "turns on again without the link" is_on
 
 leave
 eventually "turns off when the hotspot is gone" is_off
+reports no-wifi
 
-app "$PHONE_ID"
+stub nc <<<'while echo endless; do sleep 0.05; done'
 join "$PHONE" ANDROID_METERED
+reports other-phone
+echo "ok: is not held up by an endless answer"
+create_stubs
+app "$PHONE_ID"
 eventually "turns on again after rejoining" is_on
 join "$OTHER_PHONE" ANDROID_METERED
 eventually "follows the phone to a new address" is_on_at_new_address
