@@ -2,6 +2,7 @@ package io.github.seeeeeeong.tetherless.app.control
 
 enum class ControlCommand(val word: String) {
     STATUS("status"),
+    ID("id"),
     STOP("stop"),
     ;
 
@@ -12,6 +13,8 @@ enum class ControlCommand(val word: String) {
 
 interface ControlHandler {
     fun status(): String
+
+    fun id(): String
 
     fun stop()
 }

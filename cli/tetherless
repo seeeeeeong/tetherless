@@ -4,7 +4,21 @@ set -euo pipefail
 readonly VERSION=0.6.1
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
 readonly CONFIG_FILE="$CONFIG_DIR/config"
-readonly RUN_DIR="$CONFIG_DIR/run"
+readonly DAEMON_LABEL=io.github.seeeeeeong.tetherless
+readonly DAEMON_PLIST=/Library/LaunchDaemons/$DAEMON_LABEL.plist
+readonly DAEMON_PARENT="/Library/Application Support"
+readonly DAEMON_DIR="$DAEMON_PARENT/tetherless"
+
+automation_installed() {
+  [[ -f $DAEMON_PLIST ]]
+}
+
+if automation_installed; then
+  RUN_DIR="$DAEMON_DIR/run"
+else
+  RUN_DIR="$CONFIG_DIR/run"
+fi
+readonly RUN_DIR
 readonly PID_FILE="$RUN_DIR/sing-box.pid"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
@@ -19,12 +33,15 @@ readonly TAILSCALE_EXTENSION=io.tailscale.ipn.macsys.network-extension
 readonly TAILSCALE_ENV=/private/var/root/Library/Containers/$TAILSCALE_EXTENSION/Data/tailscaled-env.txt
 readonly TAILSCALE_ROUTE_KNOB=TS_BIND_TO_INTERFACE_BY_ROUTE=true
 readonly WAIT_SECONDS=20
+readonly WATCH_SECONDS=3
+readonly WATCH_MISSES=3
 
 PROXY_PORT=1080
 PROXY_HOST=
 REMOTE_DNS=8.8.8.8
 BYPASS_ROUTES="100.64.0.0/10 fd7a:115c:a1e0::/48"
 HOTSPOT_SSID=
+PHONE_ID=
 
 say() {
   echo "tetherless: $*"
@@ -37,11 +54,13 @@ die() {
 
 usage() {
   cat >&2 <<USAGE
-usage: tetherless setup|on|off|status|version
+usage: tetherless setup|on|off|auto|manual|status|version
 
   setup    save the phone's hotspot (and on macOS offer Touch ID for sudo); run once
   on       join the hotspot, wait for the app and route all traffic through it
   off      restore routing and DNS, stop the app and leave the hotspot
+  auto     turn on and off by itself with the phone's hotspot (macOS); run while connected to it
+  manual   go back to tetherless on and off
   status   show the tunnel and the app on the phone
 
 Settings are read from $CONFIG_FILE (see config.example).
@@ -104,7 +123,7 @@ darwin_restore_dns() {
     servers=(Empty)
   fi
   sudo networksetup -setdnsservers "$(darwin_wifi_service)" "${servers[@]}"
-  rm -f "$DNS_BACKUP"
+  sudo rm -f "$DNS_BACKUP"
 }
 
 darwin_flush_dns_cache() {
@@ -195,6 +214,81 @@ darwin_offer_sudo_shortcut() {
   [[ $answer =~ ^[Nn] ]] && return
   sudo sh -c "sed 's/^#auth/auth/' '$SUDO_LOCAL.template' >'$SUDO_LOCAL'"
   say "Touch ID for sudo is on"
+}
+
+darwin_on_android_hotspot() {
+  local packet
+  packet=$(ipconfig getpacket "$(darwin_wifi_device)" 2>/dev/null) || return 1
+  [[ $packet == *ANDROID_METERED* ]]
+}
+
+darwin_daemon_plist() {
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$DAEMON_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$DAEMON_DIR/tetherless</string>
+    <string>watch</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>$DAEMON_DIR:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>XDG_CONFIG_HOME</key>
+    <string>$DAEMON_PARENT</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$DAEMON_DIR/watch.log</string>
+  <key>StandardErrorPath</key>
+  <string>$DAEMON_DIR/watch.log</string>
+</dict>
+</plist>
+PLIST
+}
+
+darwin_stop_daemon() {
+  sudo launchctl bootout "system/$DAEMON_LABEL" 2>/dev/null || true
+  while sudo launchctl print "system/$DAEMON_LABEL" >/dev/null 2>&1; do sleep 0.5; done
+}
+
+darwin_install_daemon() {
+  local binary=$1
+  darwin_stop_daemon
+  sudo install -d -o root -g wheel -m 755 "$DAEMON_DIR" "$DAEMON_DIR/run"
+  sudo install -o root -g wheel -m 755 "$binary" "$DAEMON_DIR/sing-box"
+  sudo install -o root -g wheel -m 755 "$0" "$DAEMON_DIR/tetherless"
+  sudo install -o root -g wheel -m 644 "$CONFIG_FILE" "$DAEMON_DIR/config"
+  darwin_daemon_plist | sudo tee "$DAEMON_PLIST" >/dev/null
+  sudo chown root:wheel "$DAEMON_PLIST"
+  sudo chmod 644 "$DAEMON_PLIST"
+  sudo launchctl bootstrap system "$DAEMON_PLIST"
+}
+
+darwin_remove_daemon() {
+  darwin_stop_daemon
+  sudo rm -f "$DAEMON_PLIST"
+  sudo rm -rf "$DAEMON_DIR"
+}
+
+darwin_offer_automation() {
+  local answer
+  read -r -p "Turn on by itself whenever this Mac joins the phone's hotspot? [Y/n] " answer
+  [[ $answer =~ ^[Nn] ]] && return
+  if [[ -z $(phone_id) ]]; then
+    say "join the hotspot, open the Tetherless app, then run: tetherless auto"
+    return
+  fi
+  cmd_auto
 }
 
 linux_wifi_device() {
@@ -290,6 +384,18 @@ linux_offer_tailscale_routing() {
   :
 }
 
+linux_offer_automation() {
+  :
+}
+
+linux_install_daemon() {
+  die "tetherless auto supports macOS only"
+}
+
+linux_remove_daemon() {
+  :
+}
+
 config_has() {
   [[ -f $CONFIG_FILE ]] && grep -q "^$1=" "$CONFIG_FILE"
 }
@@ -300,7 +406,7 @@ config_value() {
 
 load_config() {
   local key
-  for key in PROXY_PORT PROXY_HOST REMOTE_DNS BYPASS_ROUTES HOTSPOT_SSID; do
+  for key in PROXY_PORT PROXY_HOST REMOTE_DNS BYPASS_ROUTES HOTSPOT_SSID PHONE_ID; do
     if config_has "$key"; then
       printf -v "$key" '%s' "$(config_value "$key")"
     fi
@@ -345,6 +451,12 @@ saved_phone() {
   else
     proxy_host
   fi
+}
+
+phone_id() {
+  local reply
+  reply=$(phone_request "$(saved_phone)" id) || return 0
+  [[ ! $reply =~ ^[0-9a-f-]{36}$ ]] || echo "$reply"
 }
 
 proxy_ready() {
@@ -394,7 +506,7 @@ pid() {
 is_running() {
   local current
   current=$(pid) || return 1
-  ps -p "$current" >/dev/null 2>&1
+  [[ $(ps -p "$current" -o comm= 2>/dev/null) == *sing-box ]]
 }
 
 sing_box_path() {
@@ -453,7 +565,7 @@ JSON
 start_sing_box() {
   local binary=$1
   "$binary" check -c "$SING_BOX_CONFIG"
-  sudo sh -c "nohup '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
+  sudo sh -c "trap '' HUP; '$binary' run -c '$SING_BOX_CONFIG' >'$LOG_FILE' 2>&1 & echo \$! >'$PID_FILE'"
   sleep 1
   is_running || {
     tail -n 20 "$LOG_FILE" >&2
@@ -486,6 +598,114 @@ leave_hotspot() {
   say "left $HOTSPOT_SSID"
 }
 
+tunnel_up() {
+  local server=$1 binary
+  binary=$(sing_box_path)
+  write_sing_box_config "$server"
+  platform ensure_default_route
+  echo "$server" >"$PHONE_FILE"
+  start_sing_box "$binary"
+  platform link_tunnel_routes
+  platform point_dns_to_tunnel
+  platform flush_dns_cache
+  say "on, all traffic goes through $server:$PROXY_PORT"
+}
+
+tunnel_down() {
+  platform restore_dns
+  stop_tunnel
+  platform flush_dns_cache
+}
+
+release_phone() {
+  tunnel_down
+  sudo rm -f "$PHONE_FILE"
+}
+
+wait_for_automation() {
+  local expected=$1 deadline=$((SECONDS + WAIT_SECONDS))
+  until [[ $(is_running && echo on || echo off) == "$expected" ]]; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+automation_is_on() {
+  [[ $(bash "$DAEMON_DIR/tetherless" status 2>/dev/null) == "tetherless: on "* ]]
+}
+
+undo_failed_automation() {
+  sudo tail -n 20 "$DAEMON_DIR/watch.log" >&2 || true
+  platform remove_daemon
+  die "automatic mode did not start, so it was removed. Run: tetherless on"
+}
+
+watch_running_tunnel() {
+  if [[ $1 == "$(cat "$PHONE_FILE")" ]]; then
+    misses=0
+    return
+  fi
+  misses=$((misses + 1))
+  ((misses >= WATCH_MISSES)) || return 0
+  release_phone
+  say "off, the hotspot is gone"
+}
+
+watch_for_phone() {
+  local gateway=$1
+  misses=0
+  [[ ! -f $DNS_BACKUP ]] || release_phone
+  [[ -n $gateway && -z $(other_tunnels) ]] || return 0
+  platform on_android_hotspot || return 0
+  [[ $(phone_request "$gateway" id) == "$PHONE_ID" ]] || return 0
+  tunnel_up "$gateway"
+}
+
+cmd_watch() {
+  local misses=0 gateway
+  [[ $EUID -eq 0 ]] || die "watch is run by tetherless auto"
+  load_config
+  [[ -n $PHONE_ID ]] || die "PHONE_ID is missing. Run tetherless auto again."
+  trap 'exit 0' TERM INT
+  trap release_phone EXIT
+  while true; do
+    gateway=$(platform gateway)
+    if is_running; then
+      watch_running_tunnel "$gateway"
+    else
+      watch_for_phone "$gateway"
+    fi
+    sleep "$WATCH_SECONDS"
+  done
+}
+
+cmd_auto() {
+  [[ $PLATFORM == darwin ]] || die "tetherless auto supports macOS only"
+  load_config
+  local binary id
+  binary=$(sing_box_path)
+  id=$(phone_id)
+  [[ -n $id ]] || die "no answer from the phone. Join its hotspot, open the Tetherless app (0.7.0 or later) and try again."
+  sudo -v
+  set_config_value PHONE_ID "$id"
+  automation_installed || release_phone
+  platform install_daemon "$binary"
+  say "waiting for the tunnel"
+  local deadline=$((SECONDS + WAIT_SECONDS))
+  until automation_is_on; do
+    ((SECONDS < deadline)) || undo_failed_automation
+    sleep 1
+  done
+  say "on and automatic. From now on, join the phone's hotspot with the app open."
+}
+
+cmd_manual() {
+  automation_installed || die "already manual"
+  sudo -v
+  platform remove_daemon
+  say "manual. Use tetherless on and tetherless off."
+}
+
 cmd_setup() {
   load_config
   local ssid password
@@ -501,6 +721,7 @@ cmd_setup() {
   say "saved $ssid to $CONFIG_FILE"
   platform offer_sudo_shortcut
   platform offer_tailscale_routing
+  platform offer_automation
 }
 
 cmd_on() {
@@ -509,31 +730,41 @@ cmd_on() {
   others=$(other_tunnels | xargs)
   [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
   load_config
-  local server binary
-  binary=$(sing_box_path)
+  if automation_installed; then
+    connect_phone
+    wait_for_automation on || die "still off. See $DAEMON_DIR/watch.log"
+    say "on"
+    return
+  fi
+  sing_box_path >/dev/null
   sudo -v
   connect_phone
-  server=$(proxy_host)
-  write_sing_box_config "$server"
-  platform ensure_default_route
-  start_sing_box "$binary"
-  platform link_tunnel_routes
-  platform point_dns_to_tunnel
-  platform flush_dns_cache
-  echo "$server" >"$PHONE_FILE"
-  say "on, all traffic goes through $server:$PROXY_PORT"
+  tunnel_up "$(proxy_host)"
 }
 
 cmd_off() {
   load_config
   sudo -v
-  platform restore_dns
-  stop_tunnel
-  platform flush_dns_cache
+  if automation_installed; then
+    stop_phone_app
+    leave_hotspot
+    wait_for_automation off || die "still on. Leave the phone's hotspot to turn it off."
+    say "off"
+    return
+  fi
+  tunnel_down
   stop_phone_app
   leave_hotspot
   rm -f "$PHONE_FILE"
   say "off"
+}
+
+report_automation() {
+  automation_installed || return 0
+  local installed
+  installed=$(sed -n 's/^readonly VERSION=//p' "$DAEMON_DIR/tetherless")
+  echo "automatic: yes"
+  [[ $installed == "$VERSION" ]] || echo "automatic part is $installed; run tetherless auto to update it"
 }
 
 cmd_status() {
@@ -543,6 +774,7 @@ cmd_status() {
     say "off"
   fi
   load_config
+  report_automation
   local state port sessions
   read -r state port sessions <<<"$(phone_request "$(saved_phone)" status || true)"
   if [[ $state == running ]]; then
@@ -558,6 +790,9 @@ main() {
     setup) cmd_setup ;;
     on) cmd_on ;;
     off) cmd_off ;;
+    auto) cmd_auto ;;
+    manual) cmd_manual ;;
+    watch) cmd_watch ;;
     status) cmd_status ;;
     version) echo "tetherless $VERSION" ;;
     *) usage ;;

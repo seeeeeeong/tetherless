@@ -32,7 +32,7 @@ The app runs a foreground service with a SOCKS5 server written in plain Kotlin (
 - **Two UDP sockets per association.** One faces the hotspot client and one is bound to cellular. A single socket bound to cellular would send replies to the client over cellular.
 - **Who may connect.** The proxy has no password, so it listens on IPv4 only and accepts clients from the phone's local subnets. Cellular and Tailscale peers are refused.
 - **Staying alive.** The service holds a partial wake lock and runs its relay threads at foreground priority. Users are asked to exempt the app from battery optimization.
-- **Control port.** The port after the proxy port answers two one-line commands, `status` and `stop`, so the Mac can stop the app when it is done. The app also stops itself five minutes after the hotspot goes away.
+- **Control port.** The port after the proxy port answers one-line commands: `status`, `id` (a random identifier for this installation) and `stop`, so the Mac can stop the app when it is done. The app also stops itself five minutes after the hotspot goes away.
 
 ## The Mac: capture everything with a TUN
 
@@ -42,6 +42,8 @@ A browser with a proxy setting covers one app. To cover the terminal, package ma
 
 1. sing-box answers A and AAAA queries with fake IPs from `198.18.0.0/15`, then recovers the domain from the fake IP and asks the SOCKS server to connect by name. The phone resolves the real address over cellular.
 2. `tetherless on` points the Wi-Fi DNS setting at an address inside the tunnel (`172.19.0.2`), and `tetherless off` restores the original servers. On Linux the same is done for the TUN link with `resolvectl`.
+
+**Automatic mode.** `tetherless auto` installs a launchd daemon that checks the Wi-Fi gateway every three seconds and starts or stops the tunnel. The daemon runs as root, so it uses root-owned copies of the script, sing-box and the settings in `/Library/Application Support/tetherless`, not the Homebrew files, which any program of the user could replace. macOS hides the hotspot name from background programs, so the daemon recognizes the phone in two steps: the DHCP lease must carry the `ANDROID_METERED` marker that Android puts on hotspot leases, and the app must answer `id` on the control port with the identifier saved during setup. Ordinary Wi-Fi networks therefore never see a request. While the tunnel is up the daemon looks only at the gateway: if the app stops, traffic is blocked rather than tethered, and the tunnel comes down once the hotspot has been gone for three checks.
 
 **MTU was the second wall.** The first working version was several times slower than plain tethering. A benchmark of TUN settings found the cause: an MTU of 65535 cut throughput to roughly a fifth of what MTU 1500 gave on the same link. The tunnel now uses MTU 1500 with sing-box's mixed stack.
 

@@ -8,6 +8,7 @@ import io.github.seeeeeeong.tetherless.app.control.ControlServer
 import io.github.seeeeeeong.tetherless.app.network.CellularNetwork
 import io.github.seeeeeeong.tetherless.app.network.HotspotClientPolicy
 import io.github.seeeeeeong.tetherless.app.network.HotspotMonitor
+import io.github.seeeeeeong.tetherless.app.settings.ProxySettings
 import io.github.seeeeeeong.tetherless.socks.server.ServerConfig
 import io.github.seeeeeeong.tetherless.socks.server.Socks5Server
 import java.io.Closeable
@@ -17,9 +18,11 @@ import java.util.concurrent.TimeUnit
 
 internal class ProxySession(
     context: Context,
-    private val port: Int,
+    private val settings: ProxySettings,
     private val onStopRequest: () -> Unit,
 ) : Closeable {
+    val port: Int = settings.port
+
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val cellular = CellularNetwork(connectivity, ProxyStateStore::markCellular)
     private val hotspot = HotspotMonitor(connectivity)
@@ -56,6 +59,8 @@ internal class ProxySession(
 
     private inner class Commands : ControlHandler {
         override fun status(): String = "running $port ${socks.activeSessions}"
+
+        override fun id(): String = settings.phoneId
 
         override fun stop() = onStopRequest()
     }
