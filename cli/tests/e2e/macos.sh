@@ -139,8 +139,7 @@ take_picture() {
 take_pictures() {
   mkdir -p "$ARTIFACTS"
   take_picture desktop
-  osascript -e 'tell application "System Events" to tell process "Tetherless" to click menu bar item 1 of menu bar 1' ||
-    osascript -e 'tell application "System Events" to tell process "Tetherless" to click menu bar item 1 of menu bar 2' ||
+  osascript -e 'tell application "System Events" to tell process "Tetherless" to click menu bar item 1 of menu bar 2' ||
     echo "could not open the panel"
   sleep 3
   take_picture panel
