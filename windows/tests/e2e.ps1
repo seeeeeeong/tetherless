@@ -317,4 +317,5 @@ try {
     throw
 } finally {
     Stop-Phone
+    if (Test-Path $ServiceDir) { Invoke-Tetherless 'manual' | Out-Null }
 }

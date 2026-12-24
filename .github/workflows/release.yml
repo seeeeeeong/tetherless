@@ -19,21 +19,12 @@ jobs:
           grep -qF "versionName = \"$version\"" app/build.gradle.kts
           grep -qx "\$Version = '$version'" windows/tetherless.ps1
 
-  menu:
+  test:
     needs: version
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift test --package-path macos
-      - run: macos/package.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: menu
-          path: macos/build/Tetherless-macos.zip
-          if-no-files-found: error
+    uses: ./.github/workflows/ci.yml
 
   release:
-    needs: menu
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,7 +43,7 @@ jobs:
           TETHERLESS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           TETHERLESS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           TETHERLESS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew check :app:assembleRelease
+        run: ./gradlew :app:assembleRelease
       - uses: actions/download-artifact@v4
         with:
           name: menu

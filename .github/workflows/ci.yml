@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -39,6 +40,11 @@ jobs:
       - run: swift test --package-path macos
       - run: macos/package.sh
       - run: cli/tests/e2e/macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: menu
+          path: macos/build/Tetherless-macos.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
