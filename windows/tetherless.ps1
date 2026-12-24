@@ -428,6 +428,7 @@ function Copy-ServiceFile {
     }
     Copy-Item -LiteralPath $UserConfig -Destination $ServiceConfig -Force
     [IO.File]::Delete($StateFile)
+    [IO.File]::Delete($PauseFile)
     Set-Pause $false
     & (Join-Path $SystemDir 'icacls.exe') $PauseFile /grant '*S-1-5-32-545:(R,W)' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "could not open $PauseFile for the users of this PC" }
@@ -534,7 +535,7 @@ function Show-Status {
 }
 
 function Test-Url([string[]]$Options) {
-    & curl.exe -s -o NUL -m 8 @Options $ProbeUrl
+    & (Join-Path $SystemDir 'curl.exe') -s -o NUL -m 8 @Options $ProbeUrl
     $LASTEXITCODE -eq 0
 }
 
