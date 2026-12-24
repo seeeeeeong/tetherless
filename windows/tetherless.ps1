@@ -31,6 +31,7 @@ $WatchMisses = 3
 $WaitSeconds = 30
 $ErrorSeconds = 10
 $PhoneMilliseconds = 2000
+$ReplyLength = 64
 $PhoneIdPattern = '^[0-9a-f-]{36}$'
 $RealAddressDomains = 'msftconnecttest.com', 'msftncsi.com'
 
@@ -118,6 +119,16 @@ function Test-SameNetwork([string]$Name, [string]$Other) {
     $Name -and (& $withoutCounter $Name) -eq (& $withoutCounter $Other)
 }
 
+function Read-Reply($Stream) {
+    $reply = New-Object byte[] $ReplyLength
+    $length = 0
+    do {
+        $count = $Stream.Read($reply, $length, $reply.Length - $length)
+        $length += $count
+    } while ($count -and $length -lt $reply.Length -and $reply[$length - 1] -ne [byte][char]"`n")
+    ([Text.Encoding]::ASCII.GetString($reply, 0, $length) -split "`r?`n")[0]
+}
+
 function Invoke-Phone([string]$Address, [int]$Port, [string]$Request) {
     $client = New-Object Net.Sockets.TcpClient
     try {
@@ -126,7 +137,7 @@ function Invoke-Phone([string]$Address, [int]$Port, [string]$Request) {
         $stream.ReadTimeout = $PhoneMilliseconds
         $bytes = [Text.Encoding]::ASCII.GetBytes("$Request`n")
         $stream.Write($bytes, 0, $bytes.Length)
-        [string](New-Object IO.StreamReader($stream)).ReadLine()
+        Read-Reply $stream
     } catch {
         ''
     } finally {
@@ -274,10 +285,9 @@ function Watch-App($Settings, $Watch) {
         return
     }
     $Watch.Silent++
-    if ($Watch.Silent -eq $WatchMisses) {
-        Write-WatchLog 'the app stopped, so internet is blocked'
-        Write-State $Watch 'blocked'
-    }
+    if ($Watch.Silent -lt $WatchMisses) { return }
+    if ($Watch.Silent -eq $WatchMisses) { Write-WatchLog 'the app stopped, so internet is blocked' }
+    Write-State $Watch 'blocked'
 }
 
 function Watch-Tunnel($Settings, $Watch, $Wifi) {

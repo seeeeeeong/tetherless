@@ -49,6 +49,19 @@ Describe 'network names' {
     }
 }
 
+Describe 'answers of the phone' {
+    It 'reads <text> as <reply>' -ForEach @(
+        @{ text = "running 1080 0`n"; reply = 'running 1080 0' }
+        @{ text = "stopping`r`nmore"; reply = 'stopping' }
+        @{ text = 'cut off'; reply = 'cut off' }
+        @{ text = ''; reply = '' }
+        @{ text = 'x' * 1000; reply = 'x' * 64 }
+    ) {
+        $stream = New-Object IO.MemoryStream(, [Text.Encoding]::ASCII.GetBytes($text))
+        Read-Reply $stream | Should -Be $reply
+    }
+}
+
 Describe 'sing-box settings' {
     It 'sends everything to the phone' {
         $config = New-SingBoxConfig (Read-Configuration "$TestDrive\nothing.json") '192.0.2.1' | ConvertFrom-Json
@@ -125,6 +138,17 @@ Describe 'watching' {
         Get-State | Should -Be 'on'
         $script:On | Should -BeTrue
         Should -Invoke Start-Tunnel -Times 1 -ParameterFilter { $Server -eq '192.0.2.1' }
+    }
+
+    It 'says again that it is blocked after a problem' {
+        Join-Network 'Phone'
+        Step
+        $script:App = ''
+        Step 3
+        Write-Problem $Watch 'something else'
+        Step
+        Get-State | Should -Be 'blocked'
+        @(Select-String -LiteralPath $WatchLog -Pattern 'the app stopped').Count | Should -Be 1
     }
 
     It 'blocks traffic while the app is stopped' {
