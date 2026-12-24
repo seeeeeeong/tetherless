@@ -450,7 +450,7 @@ function Copy-ServiceFile {
     }
     Copy-Item -LiteralPath $UserConfig -Destination $ServiceConfig -Force
     [IO.File]::Delete($StateFile)
-    Set-Pause $false
+    New-PauseFile ''
 }
 
 function Grant-TaskStart([string]$Name) {
