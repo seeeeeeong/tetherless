@@ -100,11 +100,8 @@ function Get-Gateway($Interface) {
 }
 
 function Get-NetworkName($Interface) {
-    $manager = [Activator]::CreateInstance([Type]::GetTypeFromCLSID('DCB00C01-570F-4A9B-8D69-199FDBA5723B'))
-    foreach ($connection in $manager.GetNetworkConnections()) {
-        if ([Guid]$connection.GetAdapterId() -eq [Guid]$Interface.Id) { return $connection.GetNetwork().GetName() }
-    }
-    ''
+    $connection = Get-NetConnectionProfile | Where-Object { $_.InstanceID -eq $Interface.Id }
+    if ($connection) { $connection.Name } else { '' }
 }
 
 function Get-Wifi {
@@ -353,7 +350,8 @@ function Test-Installed {
 }
 
 function Get-State {
-    if (Test-Path -LiteralPath $StateFile) { (Get-Content -LiteralPath $StateFile -Raw).Trim() } else { 'missing' }
+    $state = "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim()
+    if ($state) { $state } else { 'missing' }
 }
 
 function Wait-ForState([string[]]$Expected) {

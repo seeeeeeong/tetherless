@@ -46,8 +46,7 @@ function Get-Text([string]$Language) {
 }
 
 function Get-State {
-    if (-not (Test-Path -LiteralPath $StateFile)) { return 'missing' }
-    $state = [IO.File]::ReadAllText($StateFile).Trim()
+    $state = "$(Get-Content -LiteralPath $StateFile -Raw -ErrorAction SilentlyContinue)".Trim()
     if ($Texts['en'].ContainsKey($state)) { $state } else { 'missing' }
 }
 
@@ -98,19 +97,24 @@ function Get-Icon($Tray, [string]$Look, [bool]$Light) {
     $Tray.Drawn[$key]
 }
 
+function Add-Line($Menu) {
+    $line = $Menu.Items.Add('')
+    $line.Enabled = $false
+    $line
+}
+
 function New-Menu($Text) {
     $menu = New-Object Windows.Forms.ContextMenuStrip
-    $title = $menu.Items.Add('')
+    $title = Add-Line $menu
     $title.Font = New-Object Drawing.Font $title.Font, 'Bold'
-    $detail = $menu.Items.Add('')
-    $title.Enabled = $detail.Enabled = $false
+    $details = @((Add-Line $menu), (Add-Line $menu))
     $menu.Items.Add('-') | Out-Null
     $automatic = $menu.Items.Add($Text['automatic'])
     $automatic.add_Click({ Switch-Automatic })
     $menu.Items.Add($Text['help']).add_Click({ Start-Process $HelpUrl })
     $menu.Items.Add('-') | Out-Null
     $menu.Items.Add($Text['hide']).add_Click({ [Windows.Forms.Application]::Exit() })
-    @{ Menu = $menu; Title = $title; Detail = $detail; Automatic = $automatic }
+    @{ Menu = $menu; Title = $title; Details = $details; Automatic = $automatic }
 }
 
 function Switch-Automatic {
@@ -122,18 +126,27 @@ function Switch-Automatic {
     Update-Tray $script:Tray
 }
 
-function Split-Sentence([string]$Text) {
-    $Text -replace '\. ', ".`n"
+function Set-Line($Line, [string]$Text) {
+    $Line.Text = $Text
+    $Line.Available = [bool]$Text
+}
+
+function Show-Detail($Lines, [string]$Text) {
+    $sentences = @($Text -split '(?<=\.) ')
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        Set-Line $Lines[$i] $(if ($i -lt $sentences.Count) { $sentences[$i] } else { '' })
+    }
 }
 
 function Update-Tray($Tray) {
-    $Tray.Parts.Automatic.Checked = -not (Test-Path -LiteralPath $PauseFile)
     $state = Get-State
+    $Tray.Parts.Automatic.Enabled = $state -ne 'missing'
+    $Tray.Parts.Automatic.Checked = $state -ne 'missing' -and -not (Test-Path -LiteralPath $PauseFile)
     if ($state -eq $Tray.State) { return }
     $Tray.State = $state
     $title, $detail = $Tray.Text[$state]
-    $Tray.Parts.Title.Text = $title
-    $Tray.Parts.Detail.Text = Split-Sentence $detail
+    Set-Line $Tray.Parts.Title $title
+    Show-Detail $Tray.Parts.Details $detail
     $tooltip = "Tetherless: $title"
     $Tray.Icon.Text = $tooltip.Substring(0, [Math]::Min($tooltip.Length, $TooltipLength))
     $Tray.Icon.Icon = Get-Icon $Tray (Get-Look $state) (Test-LightTaskbar)

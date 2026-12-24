@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.seeeeeeong.tetherless.app.R
 
-private const val MAC_COMMAND = "tetherless on"
+private const val COMPUTER_COMMAND = "tetherless auto"
 
 private enum class Tone { GOOD, NEUTRAL, WARNING }
 
@@ -96,7 +96,7 @@ private fun StatusChip(chip: Chip, modifier: Modifier) {
 }
 
 @Composable
-fun MacCommand() {
+fun ComputerCommand() {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -111,14 +111,14 @@ fun MacCommand() {
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    stringResource(R.string.mac_command_label),
+                    stringResource(R.string.computer_command_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                 )
-                Text(MAC_COMMAND, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
+                Text(COMPUTER_COMMAND, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
             }
             FilledTonalButton(onClick = {
-                clipboard.setText(AnnotatedString(MAC_COMMAND))
+                clipboard.setText(AnnotatedString(COMPUTER_COMMAND))
                 copied = true
             }) {
                 Text(stringResource(if (copied) R.string.action_copied else R.string.action_copy))

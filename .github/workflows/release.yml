@@ -8,7 +8,19 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that every part has the version of the tag
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -qx "readonly VERSION=$version" cli/tetherless
+          grep -qF "versionName = \"$version\"" app/build.gradle.kts
+          grep -qx "\$Version = '$version'" windows/tetherless.ps1
+
   menu:
+    needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +60,8 @@ jobs:
       - name: Collect release files
         run: |
           cp app/build/outputs/apk/release/tetherless-release.apk "dist/tetherless-${GITHUB_REF_NAME}.apk"
-          cp cli/tetherless cli/config.example dist/
+          cp cli/tetherless cli/config.example windows/install.ps1 dist/
+          (cd windows && zip -r ../dist/tetherless-windows.zip tetherless.ps1 tray.ps1 bin)
           (cd dist && shasum -a 256 * > SHA256SUMS)
       - name: Publish the release
         env:
@@ -74,3 +87,15 @@ jobs:
           brew test seeeeeeong/tap/tetherless
           [[ $(tetherless version) == "tetherless ${GITHUB_REF_NAME#v}" ]]
           codesign --verify --strict "$(brew --prefix)/share/tetherless/Tetherless.app"
+
+  try-windows:
+    needs: release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Install the release like a user
+        run: |
+          irm "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/install.ps1" | iex
+          if ("$(tetherless version)" -ne "tetherless $($env:GITHUB_REF_NAME.TrimStart('v'))") { throw 'wrong version' }

@@ -14,6 +14,7 @@ function Save-Glyph([string]$Look, [bool]$Light) {
 
 function Save-Menu([string]$Language, [string]$State) {
     [IO.File]::WriteAllText($StateFile, $State)
+    if ($State -eq 'paused') { New-Item -ItemType File -Force $PauseFile | Out-Null } else { Remove-Item $PauseFile -ErrorAction SilentlyContinue }
     $tray = New-Tray $Language
     Update-Tray $tray
     $menu = $tray.Parts.Menu

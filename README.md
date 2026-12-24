@@ -49,7 +49,35 @@ The icon in the menu bar shows whether this Mac goes through the phone, what is 
 
 Run `tetherless auto` again after updating tetherless or changing its settings; this works on any network. `tetherless manual` removes the service and the icon; run it before uninstalling.
 
-Linux (experimental, needs NetworkManager and systemd-resolved): install sing-box, then
+### Windows (beta)
+
+Needs Windows 10 (1803) or later. Open PowerShell and run:
+
+```powershell
+irm https://github.com/seeeeeeong/tetherless/releases/latest/download/install.ps1 | iex
+```
+
+It puts Tetherless and [sing-box](https://github.com/SagerNet/sing-box/releases) into your user folder. Then join the phone's hotspot with the app open and run once:
+
+```powershell
+tetherless auto
+```
+
+Windows asks for permission this one time. From then on the PC goes through the phone whenever it is on the hotspot and the app is open, and an icon next to the clock shows the state. `tetherless pause`, `resume`, `status` and `doctor` work like on a Mac.
+
+To update, run both commands again. To remove it:
+
+```powershell
+tetherless manual
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\Tetherless", "$env:APPDATA\Tetherless"
+```
+
+Beta means that every change is tested on a Windows Server 2025 machine with a stand-in for the phone, but not yet on many laptops with real Wi-Fi. Please [open an issue](https://github.com/seeeeeeong/tetherless/issues) with the output of `tetherless doctor` if something does not work.
+
+### Linux (experimental)
+
+Needs NetworkManager and systemd-resolved. Install sing-box, then
+
 
 ```bash
 curl -fsSL --create-dirs -o ~/.local/bin/tetherless https://github.com/seeeeeeong/tetherless/releases/latest/download/tetherless
@@ -67,7 +95,7 @@ It checks the hotspot, the app, mobile data and the tunnel in order, and says ho
 
 ## Limits
 
-IPv4 only, no inbound connections. Requires Android 12+ and sing-box 1.12+. Linux support has been tested in a container, not yet on a laptop with Wi-Fi.
+IPv4 only, no inbound connections. Requires Android 12+ and sing-box 1.12+. Windows support is a beta. Linux support has been tested in a container, not yet on a laptop with Wi-Fi.
 
 ## FAQ
 

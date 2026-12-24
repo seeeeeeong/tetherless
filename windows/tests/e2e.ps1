@@ -107,7 +107,8 @@ function Use-EthernetAsHotspot {
     foreach ($change in @(
             @("-eq 'Wireless80211'", "-eq 'Ethernet'"),
             @('if ($gateway) {', "if (`$gateway -and (Test-Path '$Hotspot')) {"),
-            @('Gateway = $gateway;', "Gateway = '$PhoneAddress';"))) {
+            @('Gateway = $gateway;', "Gateway = '$PhoneAddress';"),
+            @("(New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole('Administrators')", '$false'))) {
         if (-not $text.Contains($change[0])) { throw "could not prepare the test network: $($change[0])" }
         $text = $text.Replace($change[0], $change[1])
     }
@@ -132,15 +133,27 @@ function Show-Log {
     Get-ScheduledTask -TaskName 'Tetherless*' -ErrorAction SilentlyContinue | Get-ScheduledTaskInfo | Out-Host
 }
 
+function Get-ServiceProcess([string]$Name) {
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.CommandLine -like "*$ServiceDir*$Name*" } |
+        ForEach-Object { Get-Process -Id $_.ProcessId }
+}
+
 function Show-Cost {
-    $watcher = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*tetherless.ps1* watch' }
-    $process = Get-Process -Id $watcher.ProcessId
-    $minutes = ((Get-Date) - $process.StartTime).TotalMinutes
-    Write-Host ('watching costs {0:n2} s of CPU per minute and {1:n0} MB' -f ($process.CPU / $minutes), ($process.WorkingSet64 / 1MB))
+    $seconds = 20
+    $before = @{}
+    $processes = @(Get-ServiceProcess 'tetherless.ps1') + @(Get-ServiceProcess 'tray.ps1') + @(Get-Process -Name 'sing-box')
+    foreach ($process in $processes) { $before[$process.Id] = $process.CPU }
+    Start-Sleep -Seconds $seconds
+    foreach ($process in $processes) {
+        $process.Refresh()
+        $used = ($process.CPU - $before[$process.Id]) / $seconds * 100
+        Write-Host ('{0} {1}: {2:n2} % of one core, {3:n0} MB' -f $process.ProcessName, $process.Id, $used, ($process.PrivateMemorySize64 / 1MB))
+    }
 }
 
 function Test-TrayRunning {
-    [bool](Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*tray.ps1*' })
+    [bool](Get-ServiceProcess 'tray.ps1')
 }
 
 function Test-NothingLeft {

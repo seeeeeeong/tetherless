@@ -53,6 +53,14 @@ A browser with a proxy setting covers one app. To cover the terminal, package ma
 
 **Per-connection latency** came down in the SOCKS server itself: replies are built in memory and written once instead of byte by byte, `TCP_NODELAY` is set on accepted sockets, and the authentication round trip was dropped. TLS setup time through the proxy fell from about 175 ms to about 128 ms, and time to first byte from about 250 ms to about 183 ms. TCP sockets keep Linux buffer autotuning; setting `SO_RCVBUF` or `SO_SNDBUF` turns it off.
 
+## Windows
+
+`windows/tetherless.ps1` is the same idea with the tools Windows brings along, and it only has the automatic mode. `tetherless auto` asks for permission once and copies the script, sing-box and the settings to `C:\Program Files\Tetherless`, where ordinary programs cannot change them. A scheduled task runs the watcher as the system account from startup, and a second one starts the icon when somebody signs in. The state file, the `control/paused` file and the words are the same as on a Mac.
+
+- **Recognizing the phone.** Windows does not show the marker that Android puts on hotspot leases, and reading the Wi-Fi name needs the location permission. The name of the network profile needs neither, so the watcher only talks to the gateway of the network that had this name during setup. Windows appends a number when it sees the phone again as a new network, so a trailing number is ignored. After that the app must answer `id` with the saved identifier.
+- **DNS and IPv6.** sing-box runs with `strict_route`, which makes the Windows firewall block DNS queries and IPv6 traffic that would leave outside the tunnel. No DNS setting has to be changed, so there is nothing to restore after a crash. The two names Windows uses to find out whether there is internet get real addresses instead of fake ones, because Windows compares them with the expected address.
+- **Script policy.** Windows does not run scripts by default. The command on the `PATH` is `bin\tetherless.cmd`, which starts the script with its own policy, and the script is kept out of that folder because PowerShell would prefer it.
+
 ## Measurements
 
 Measured in December 2026 with a Galaxy Z Fold8 on a Korean 5G network, a 5 GHz hotspot and a MacBook Pro (M5 Pro), downloading from Cloudflare. Numbers depend mostly on signal and vary from run to run.
@@ -69,4 +77,5 @@ The tunnel adds no measurable latency. Bulk throughput varies with the cellular 
 - IPv4 only. The tunnel asks for IPv4 fake IPs.
 - No inbound connections. SOCKS BIND is not implemented, so there is no open NAT.
 - Fragmented UDP is not relayed.
+- Windows support has been tested on a Windows Server 2025 machine with a stand-in for the phone rather than on a laptop with Wi-Fi.
 - Linux support needs NetworkManager and systemd-resolved, and has been tested in a container rather than on a laptop with Wi-Fi.

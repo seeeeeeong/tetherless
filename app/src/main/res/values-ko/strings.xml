@@ -4,7 +4,7 @@
     <string name="ring_on">켜짐</string>
     <string name="ring_off">시작</string>
     <string name="caption_running">핫스팟 기기를 일반 데이터로 연결 중</string>
-    <string name="caption_no_hotspot">핫스팟을 켜면 맥을 연결할 수 있습니다</string>
+    <string name="caption_no_hotspot">핫스팟을 켜면 컴퓨터를 연결할 수 있습니다</string>
     <string name="caption_stopped">눌러서 프록시 시작</string>
     <string name="action_open_hotspot">핫스팟 켜기</string>
     <string name="chip_hotspot">핫스팟</string>
@@ -16,7 +16,7 @@
     <string name="value_waiting">대기 중</string>
     <string name="value_allowed">허용됨</string>
     <string name="value_limited">제한 중</string>
-    <string name="mac_command_label">맥에서 실행</string>
+    <string name="computer_command_label">컴퓨터에서 한 번만 실행</string>
     <string name="action_copy">복사</string>
     <string name="action_copied">복사됨</string>
     <string name="action_stop">중지</string>

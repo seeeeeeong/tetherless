@@ -1,5 +1,6 @@
 BeforeAll {
     . "$PSScriptRoot\..\tray.ps1"
+    $CheckColumn = 30
 }
 
 Describe 'texts' {
@@ -65,7 +66,39 @@ Describe 'menu' {
         $script:Tray.Icon.Text | Should -BeLike 'Tetherless: *'
     }
 
+    It 'shows one sentence per line' {
+        [IO.File]::WriteAllText($StateFile, "app-closed`n")
+        Update-Tray $script:Tray
+        $script:Tray.Parts.Details[0].Text | Should -Be 'This PC is using tethering data.'
+        $script:Tray.Parts.Details[1].Text | Should -Be 'Open Tetherless on the phone to switch.'
+        [IO.File]::WriteAllText($StateFile, "on`n")
+        Update-Tray $script:Tray
+        $script:Tray.Parts.Details[1].Text | Should -Be ''
+    }
+
+    It 'makes room for every sentence in <_>' -ForEach 'en', 'ko' {
+        $tray = New-Tray $_
+        foreach ($state in 'on', 'blocked', 'paused', 'no-wifi', 'app-closed', 'other-phone', 'other-tunnel', 'missing') {
+            [IO.File]::WriteAllText($StateFile, "$state`n")
+            Update-Tray $tray
+            $tray.Parts.Menu.Show(0, 0)
+            foreach ($line in @($tray.Parts.Title) + $tray.Parts.Details | Where-Object { $_.Available }) {
+                $needed = $CheckColumn + [Windows.Forms.TextRenderer]::MeasureText($line.Text, $line.Font).Width
+                $needed | Should -BeLessOrEqual $tray.Parts.Menu.Width -Because "'$($line.Text)' must fit"
+            }
+            $tray.Parts.Menu.Close()
+        }
+    }
+
+    It 'cannot be switched without the service' {
+        Remove-Item $StateFile -ErrorAction SilentlyContinue
+        Update-Tray $script:Tray
+        $script:Tray.Parts.Automatic.Enabled | Should -BeFalse
+        $script:Tray.Parts.Automatic.Checked | Should -BeFalse
+    }
+
     It 'pauses and resumes' {
+        [IO.File]::WriteAllText($StateFile, "on`n")
         Update-Tray $script:Tray
         $script:Tray.Parts.Automatic.Checked | Should -BeTrue
         Switch-Automatic
