@@ -15,25 +15,25 @@ BeforeAll {
 
 Describe 'settings' {
     It 'has defaults' {
-        $settings = Read-Settings "$TestDrive\nothing.json"
+        $settings = Read-Configuration "$TestDrive\nothing.json"
         $settings.Port | Should -Be 1080
         $settings.RemoteDns | Should -Be '8.8.8.8'
     }
 
     It 'keeps names in any language' {
-        $settings = Read-Settings "$TestDrive\nothing.json"
+        $settings = Read-Configuration "$TestDrive\nothing.json"
         $settings.Hotspot = [string][char]0xD3F0
         $settings.Port = 2080
-        Save-Settings $settings "$TestDrive\folder\saved.json"
-        $saved = Read-Settings "$TestDrive\folder\saved.json"
+        Save-Configuration $settings "$TestDrive\folder\saved.json"
+        $saved = Read-Configuration "$TestDrive\folder\saved.json"
         $saved.Hotspot | Should -Be ([string][char]0xD3F0)
         $saved.Port | Should -Be 2080
-        $saved.BypassRoutes.Count | Should -Be 2
+        $saved.BypassRoutes -join ' ' | Should -Be '100.64.0.0/10 fd7a:115c:a1e0::/48'
     }
 
     It 'refuses the port <port>' -ForEach @(@{ port = 0 }, @{ port = 65535 }, @{ port = '"text"' }) {
         Set-Content "$TestDrive\wrong.json" "{ `"Port`": $port }"
-        { Read-Settings "$TestDrive\wrong.json" } | Should -Throw '*must be a number*'
+        { Read-Configuration "$TestDrive\wrong.json" } | Should -Throw '*must be a number*'
     }
 }
 
@@ -51,7 +51,7 @@ Describe 'network names' {
 
 Describe 'sing-box settings' {
     It 'sends everything to the phone' {
-        $config = New-SingBoxConfig (Read-Settings "$TestDrive\nothing.json") '192.0.2.1' | ConvertFrom-Json
+        $config = New-SingBoxConfig (Read-Configuration "$TestDrive\nothing.json") '192.0.2.1' | ConvertFrom-Json
         $config.route.final | Should -Be 'phone'
         $config.outbounds[0].server | Should -Be '192.0.2.1'
         $config.outbounds[0].server_port | Should -Be 1080
@@ -68,7 +68,7 @@ Describe 'watching' {
         $WatchLog = "$TestDrive\run\watch.log"
         $PauseFile = "$TestDrive\control\paused"
         Remove-Item $StateFile, $WatchLog, $PauseFile -ErrorAction SilentlyContinue
-        $Settings = Read-Settings "$TestDrive\nothing.json"
+        $Settings = Read-Configuration "$TestDrive\nothing.json"
         $Settings.PhoneId = $PhoneId
         $Settings.Hotspot = 'Phone'
         $Watch = New-Watch

@@ -22,6 +22,7 @@ $ControlDir = Join-Path $ServiceDir 'control'
 $PauseFile = Join-Path $ControlDir 'paused'
 $WatchTask = 'Tetherless'
 $TrayTask = 'Tetherless Icon'
+$NormalPriority = 4
 $TunnelName = 'tetherless'
 $TunnelAddress = '172.19.0.1'
 $ProbeUrl = 'https://www.google.com/generate_204'
@@ -31,6 +32,7 @@ $WaitSeconds = 30
 $ErrorSeconds = 10
 $PhoneMilliseconds = 2000
 $PhoneIdPattern = '^[0-9a-f-]{36}$'
+$RealAddressDomains = 'msftconnecttest.com', 'msftncsi.com'
 
 function Write-Line([string]$Text) {
     if ($Report) { Add-Content -LiteralPath $Report -Value $Text } else { Write-Host $Text }
@@ -59,7 +61,7 @@ Settings are read from $UserConfig.
 "@
 }
 
-function Read-Settings([string]$Path) {
+function Read-Configuration([string]$Path) {
     $settings = [ordered]@{
         PhoneId      = ''
         Hotspot      = ''
@@ -79,7 +81,7 @@ function Read-Settings([string]$Path) {
     $settings
 }
 
-function Save-Settings($Settings, [string]$Path) {
+function Save-Configuration($Settings, [string]$Path) {
     New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
     [IO.File]::WriteAllText($Path, ($Settings | ConvertTo-Json))
 }
@@ -152,7 +154,10 @@ function New-SingBoxConfig($Settings, [string]$Server) {
                 [ordered]@{ type = 'tcp'; tag = 'remote'; server = $Settings.RemoteDns; detour = 'phone' }
                 [ordered]@{ type = 'fakeip'; tag = 'fake'; inet4_range = '198.18.0.0/15' }
             )
-            rules    = @([ordered]@{ query_type = @('A', 'AAAA'); action = 'route'; server = 'fake' })
+            rules    = @(
+                [ordered]@{ domain_suffix = $RealAddressDomains; action = 'route'; server = 'remote' }
+                [ordered]@{ query_type = @('A', 'AAAA'); action = 'route'; server = 'fake' }
+            )
             final    = 'remote'
             strategy = 'ipv4_only'
         }
@@ -185,9 +190,11 @@ function New-SingBoxConfig($Settings, [string]$Server) {
 }
 
 function Test-TunnelInterface {
-    $tunnel = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
-        Where-Object { $_.Name -eq $TunnelName -and $_.OperationalStatus -eq 'Up' }
-    [bool]($tunnel | Where-Object { $_.GetIPProperties().UnicastAddresses.Address.IPAddressToString -contains $TunnelAddress })
+    $addresses = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+        Where-Object { $_.Name -eq $TunnelName -and $_.OperationalStatus -eq 'Up' } |
+        ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+        ForEach-Object { $_.Address.ToString() }
+    $addresses -contains $TunnelAddress
 }
 
 function Get-OwnSingBox {
@@ -202,10 +209,18 @@ function Start-Tunnel($Settings, [string]$Server) {
     [IO.File]::WriteAllText($SingBoxConfig, (New-SingBoxConfig $Settings $Server))
     $process = Start-Process -FilePath $SingBox -ArgumentList "run -c `"$SingBoxConfig`"" `
         -RedirectStandardError $SingBoxLog -NoNewWindow -PassThru
+    try {
+        Wait-ForTunnel $process
+    } catch {
+        Stop-Tunnel
+        throw
+    }
+}
+
+function Wait-ForTunnel($Process) {
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while (-not (Test-TunnelInterface)) {
-        if ($process.HasExited -or (Get-Date) -gt $deadline) {
-            Stop-Tunnel
+        if ($Process.HasExited -or (Get-Date) -gt $deadline) {
             throw "sing-box did not start: $(Get-Content -LiteralPath $SingBoxLog -Tail 5)"
         }
         Start-Sleep -Milliseconds 200
@@ -302,12 +317,19 @@ function Step-Watch($Settings, $Watch) {
     }
 }
 
+function Write-Problem($Watch, [string]$Problem) {
+    if ($Problem -ne $Watch.Problem) { Write-WatchLog "error: $Problem" }
+    $Watch.Problem = $Problem
+    $Watch.State = ''
+    Remove-Item -LiteralPath $StateFile -ErrorAction SilentlyContinue
+}
+
 function New-Watch {
-    @{ State = ''; Server = ''; Misses = 0; Silent = 0 }
+    @{ State = ''; Server = ''; Misses = 0; Silent = 0; Problem = '' }
 }
 
 function Invoke-Watch {
-    $settings = Read-Settings $ServiceConfig
+    $settings = Read-Configuration $ServiceConfig
     $watch = New-Watch
     Stop-Tunnel
     try {
@@ -315,9 +337,7 @@ function Invoke-Watch {
             try {
                 Step-Watch $settings $watch
             } catch {
-                Write-WatchLog "error: $_"
-                Remove-Item -LiteralPath $StateFile -ErrorAction SilentlyContinue
-                $watch.State = ''
+                Write-Problem $watch "$_"
                 Start-Sleep -Seconds $ErrorSeconds
             }
             Start-Sleep -Seconds $WatchSeconds
@@ -370,9 +390,13 @@ function Stop-ServiceTask {
     foreach ($name in $WatchTask, $TrayTask) {
         if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $name }
     }
-    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
-        Where-Object { $_.CommandLine -like "*$ServiceDir*" } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    $left = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.CommandLine -like "*$ServiceDir*" -and $_.ProcessId -ne $PID } |
+        ForEach-Object { $_.ProcessId }
+    if ($left) {
+        Stop-Process -Id $left -Force -ErrorAction SilentlyContinue
+        Wait-Process -Id $left -Timeout $WaitSeconds -ErrorAction SilentlyContinue
+    }
     Stop-Tunnel
 }
 
@@ -386,27 +410,28 @@ function Copy-ServiceFile {
     Remove-Item -LiteralPath $PauseFile, $StateFile -ErrorAction SilentlyContinue
 }
 
+function New-TaskSetting {
+    New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority $NormalPriority `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+}
+
 function Register-WatchTask {
     $script = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ServiceDir\tetherless.ps1`" watch"
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $WatchTask -Force `
         -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtStartup) `
         -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) `
-        -Settings $settings | Out-Null
+        -Settings (New-TaskSetting) | Out-Null
     Start-ScheduledTask -TaskName $WatchTask
 }
 
 function Register-TrayTask {
     $script = "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ServiceDir\tray.ps1`""
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -ExecutionTimeLimit ([TimeSpan]::Zero)
     Register-ScheduledTask -TaskName $TrayTask -Force `
         -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $script) `
         -Trigger (New-ScheduledTaskTrigger -AtLogOn) `
         -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited) `
-        -Settings $settings | Out-Null
+        -Settings (New-TaskSetting) | Out-Null
     Start-ScheduledTask -TaskName $TrayTask
 }
 
@@ -417,7 +442,7 @@ function Install-Service {
     Register-TrayTask
 }
 
-function Remove-Service {
+function Uninstall-Service {
     Stop-ServiceTask
     foreach ($name in $WatchTask, $TrayTask) {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
@@ -430,7 +455,7 @@ function Test-AwayFromPhone($Settings, $Wifi) {
 }
 
 function Invoke-Auto {
-    $settings = Read-Settings $UserConfig
+    $settings = Read-Configuration $UserConfig
     $wifi = Get-Wifi
     $id = if ($wifi) { Get-PhoneId $wifi.Gateway $settings.Port } else { '' }
     if (-not $id) {
@@ -443,10 +468,10 @@ function Invoke-Auto {
     }
     $settings.PhoneId = $id
     $settings.Hotspot = $wifi.Network
-    Save-Settings $settings $UserConfig
+    Save-Configuration $settings $UserConfig
     Invoke-Elevated 'Install-Service'
     Write-Message 'waiting for the tunnel'
-    if (-not (Wait-ForState 'on')) { throw "automatic mode did not start. See $WatchLog" }
+    if (-not (Wait-ForState 'on')) { throw 'it did not turn on. Find out why with: tetherless doctor' }
     Write-Message "on and automatic. From now on, join the phone's hotspot with the app open."
 }
 
@@ -465,12 +490,12 @@ function Invoke-Resume {
 
 function Invoke-Manual {
     if (-not (Test-Installed)) { throw 'automatic mode is not installed' }
-    Invoke-Elevated 'Remove-Service'
+    Invoke-Elevated 'Uninstall-Service'
     Write-Message 'removed automatic mode'
 }
 
 function Show-Status {
-    $settings = Read-Settings $UserConfig
+    $settings = Read-Configuration $UserConfig
     $state = Get-State
     Write-Message $state
     Write-Line "automatic: $(if (Test-Installed) { 'yes' } else { 'no' })"
@@ -489,40 +514,48 @@ function Test-Url([string[]]$Options) {
 }
 
 function Test-ServiceCurrent {
-    $installed = Join-Path $ServiceDir 'tetherless.ps1'
-    (Get-FileHash -LiteralPath $PSCommandPath).Hash -eq (Get-FileHash -LiteralPath $installed).Hash
+    $changed = $ServiceFiles | Where-Object {
+        (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $ServiceDir $_)).Hash
+    }
+    -not $changed
 }
 
-function Get-Diagnosis($Settings, $Wifi) {
-    $phone = if ($Wifi) { $Wifi.Gateway } else { '' }
-    @(
-        @{ Name = 'connected to Wi-Fi'; Fix = "turn on the phone's hotspot and join it"; Test = { [bool]$Wifi } }
-        @{ Name = 'the app is running on the phone'; Fix = 'open Tetherless on the phone and turn it on with the power button'
-            Test = { Test-AppRunning $phone $Settings.Port }
-        }
-        @{ Name = 'the phone has mobile data'; Fix = 'turn on mobile data on the phone and check its signal'
-            Test = { Test-Url '--socks5-hostname', "${phone}:$($Settings.Port)" }
-        }
-        @{ Name = 'automatic mode is installed'; Fix = 'run: tetherless auto'; Test = { Test-Installed } }
-        @{ Name = 'automatic mode is up to date'; Fix = 'run: tetherless auto'; Test = { Test-ServiceCurrent } }
-        @{ Name = 'this is the phone saved for automatic mode'; Fix = 'run: tetherless auto'
-            Test = { (Get-PhoneId $phone $Settings.Port) -eq (Read-Settings $ServiceConfig).PhoneId }
-        }
-        @{ Name = 'automatic mode is not paused'; Fix = 'run: tetherless resume'; Test = { -not (Test-Path -LiteralPath $PauseFile) } }
-        @{ Name = 'the tunnel is on'; Fix = 'wait ten seconds; if it stays off, run: tetherless auto'; Test = { (Get-State) -eq 'on' } }
-        @{ Name = 'this computer reaches the internet'; Fix = 'run: tetherless auto'; Test = { Test-Url '-4' } }
-    )
+function Confirm-Check([string]$Name, [string]$Fix, [scriptblock]$Test) {
+    if (-not (& $Test)) {
+        Write-Line "FAIL  $Name"
+        Write-Line "      fix: $Fix"
+        exit 1
+    }
+    Write-Line "ok    $Name"
+}
+
+function Confirm-Phone($Settings, $Wifi) {
+    Confirm-Check 'connected to Wi-Fi' "turn on the phone's hotspot and join it" { [bool]$Wifi }
+    Confirm-Check 'the app is running on the phone' 'open Tetherless on the phone and turn it on with the power button' {
+        Test-AppRunning $Wifi.Gateway $Settings.Port
+    }
+    Confirm-Check 'the phone has mobile data' 'turn on mobile data on the phone and check its signal' {
+        Test-Url '--socks5-hostname', "$($Wifi.Gateway):$($Settings.Port)"
+    }
+}
+
+function Confirm-Service($Settings, $Wifi) {
+    Confirm-Check 'automatic mode is installed' 'run: tetherless auto' { Test-Installed }
+    Confirm-Check 'automatic mode is up to date' 'run: tetherless auto' { Test-ServiceCurrent }
+    Confirm-Check 'this is the phone saved for automatic mode' 'run: tetherless auto' {
+        (Get-PhoneId $Wifi.Gateway $Settings.Port) -eq (Read-Configuration $ServiceConfig).PhoneId
+    }
+    Confirm-Check 'automatic mode is not paused' 'run: tetherless resume' { -not (Test-Path -LiteralPath $PauseFile) }
+    Confirm-Check 'no other sing-box is running' 'quit it; Tetherless turns on by itself' { (Get-State) -ne 'other-tunnel' }
+    Confirm-Check 'the tunnel is on' "wait ten seconds; if it stays off, see $WatchLog" { (Get-State) -eq 'on' }
+    Confirm-Check 'this PC reaches the internet' 'run: tetherless auto' { Test-Url '-4' }
 }
 
 function Invoke-Doctor {
-    foreach ($check in Get-Diagnosis (Read-Settings $UserConfig) (Get-Wifi)) {
-        if (-not (& $check.Test)) {
-            Write-Line "FAIL  $($check.Name)"
-            Write-Line "      fix: $($check.Fix)"
-            exit 1
-        }
-        Write-Line "ok    $($check.Name)"
-    }
+    $settings = Read-Configuration $UserConfig
+    $wifi = Get-Wifi
+    Confirm-Phone $settings $wifi
+    Confirm-Service $settings $wifi
     Write-Message 'everything works'
 }
 
@@ -537,7 +570,7 @@ function Invoke-Main([string]$Name) {
         'version' { Write-Line "tetherless $Version" }
         'watch' { Invoke-Watch }
         'Install-Service' { Install-Service }
-        'Remove-Service' { Remove-Service }
+        'Uninstall-Service' { Uninstall-Service }
         default {
             Show-Usage
             exit 2

@@ -64,6 +64,10 @@ function Test-LightTaskbar {
     [bool]($theme -and $theme.PSObject.Properties['SystemUsesLightTheme'] -and $theme.SystemUsesLightTheme)
 }
 
+function New-Box([single]$X, [single]$Y, [single]$Width, [single]$Height) {
+    New-Object Drawing.RectangleF $X, $Y, $Width, $Height
+}
+
 function New-Glyph([string]$Look, [bool]$Light) {
     $bitmap = New-Object Drawing.Bitmap 32, 32
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
@@ -71,19 +75,27 @@ function New-Glyph([string]$Look, [bool]$Light) {
     $graphics.ScaleTransform(32 / 24, 32 / 24)
     $base = if ($Light) { [Drawing.Color]::Black } else { [Drawing.Color]::White }
     $color = [Drawing.Color]::FromArgb($(if ($Look -eq 'idle') { 110 } else { 255 }), $base)
-    $graphics.DrawArc((New-Object Drawing.Pen $color, 2.5), 4.25, 5.25, 15.5, 15.5, 180, 180)
-    $graphics.DrawArc((New-Object Drawing.Pen $color, 2.2), 9.1, 10.1, 5.8, 5.8, 180, 180)
-    $graphics.FillRectangle((New-Object Drawing.SolidBrush $color), 10.6, 14.5, 2.8, 6.5)
+    $graphics.DrawArc((New-Object Drawing.Pen $color, 2.5), (New-Box 4.25 5.25 15.5 15.5), 180, 180)
+    $graphics.DrawArc((New-Object Drawing.Pen $color, 2.2), (New-Box 9.1 10.1 5.8 5.8), 180, 180)
+    $graphics.FillRectangle((New-Object Drawing.SolidBrush $color), (New-Box 10.6 14.5 2.8 6.5))
     if ($Look -eq 'problem') { Add-Warning $graphics }
     $graphics.Dispose()
     $bitmap
 }
 
 function Add-Warning($Graphics) {
-    $Graphics.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(240, 180, 76))), 13, 12, 11, 11)
+    $Graphics.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(240, 180, 76))), (New-Box 13 12 11 11))
     $mark = New-Object Drawing.SolidBrush ([Drawing.Color]::Black)
-    $Graphics.FillRectangle($mark, 17.6, 14, 1.8, 4.4)
-    $Graphics.FillEllipse($mark, 17.5, 19.2, 2, 2)
+    $Graphics.FillRectangle($mark, (New-Box 17.6 14 1.8 4.4))
+    $Graphics.FillEllipse($mark, (New-Box 17.5 19.2 2 2))
+}
+
+function Get-Icon($Tray, [string]$Look, [bool]$Light) {
+    $key = "$Look $Light"
+    if (-not $Tray.Drawn.ContainsKey($key)) {
+        $Tray.Drawn[$key] = [Drawing.Icon]::FromHandle((New-Glyph $Look $Light).GetHicon())
+    }
+    $Tray.Drawn[$key]
 }
 
 function New-Menu($Text) {
@@ -111,7 +123,7 @@ function Switch-Automatic {
 }
 
 function Split-Sentence([string]$Text) {
-    $Text -replace '([.다]) ', "`$1`n"
+    $Text -replace '\. ', ".`n"
 }
 
 function Update-Tray($Tray) {
@@ -124,7 +136,7 @@ function Update-Tray($Tray) {
     $Tray.Parts.Detail.Text = Split-Sentence $detail
     $tooltip = "Tetherless: $title"
     $Tray.Icon.Text = $tooltip.Substring(0, [Math]::Min($tooltip.Length, $TooltipLength))
-    $Tray.Icon.Icon = [Drawing.Icon]::FromHandle((New-Glyph (Get-Look $state) (Test-LightTaskbar)).GetHicon())
+    $Tray.Icon.Icon = Get-Icon $Tray (Get-Look $state) (Test-LightTaskbar)
     if ($state -eq 'blocked') { $Tray.Icon.ShowBalloonTip($BalloonMilliseconds, $title, $detail, 'Warning') }
 }
 
@@ -138,7 +150,7 @@ function New-Tray([string]$Language) {
     $icon = New-Object Windows.Forms.NotifyIcon
     $icon.ContextMenuStrip = $parts.Menu
     $icon.add_MouseUp({ if ($_.Button -eq 'Left') { Show-Menu $this } })
-    @{ Icon = $icon; Text = $text; Parts = $parts; State = '' }
+    @{ Icon = $icon; Text = $text; Parts = $parts; State = ''; Drawn = @{} }
 }
 
 function Start-Tray {

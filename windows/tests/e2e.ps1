@@ -69,28 +69,49 @@ function Test-SkipsPhone {
     (Open-Page) -and (Get-RequestCount) -eq $before
 }
 
-function Install-LikeUser {
-    New-Item -ItemType Directory -Force $Work, "$Work\releases" | Out-Null
-    $files = 'tetherless.ps1', 'tetherless.cmd', 'tray.ps1' | ForEach-Object { "$Root\windows\$_" }
+function Start-ReleaseServer {
+    New-Item -ItemType Directory -Force "$Work\releases" | Out-Null
+    $files = 'tetherless.ps1', 'tray.ps1', 'bin' | ForEach-Object { "$Root\windows\$_" }
     Compress-Archive -Path $files -DestinationPath "$Work\releases\tetherless-windows.zip" -Force
-    $server = Start-Process python -ArgumentList "-m http.server 8099 --bind 127.0.0.1 --directory `"$Work\releases`"" -PassThru -WindowStyle Hidden
+    Copy-Item "$Root\windows\install.ps1" "$Work\releases"
+    $arguments = "-m http.server 8099 --bind 127.0.0.1 --directory `"$Work\releases`""
+    Start-Process python -ArgumentList $arguments -PassThru -WindowStyle Hidden
+}
+
+function Invoke-LikeUser([string]$Command) {
+    & powershell.exe -NoProfile -ExecutionPolicy Restricted -Command "$Command; exit [int](-not `$?)" | Out-Host
+    $LASTEXITCODE -eq 0
+}
+
+function Open-NewTerminal {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+function Install-LikeUser {
+    $server = Start-ReleaseServer
     try {
         Start-Sleep -Seconds 2
         $env:TETHERLESS_RELEASES = $Releases
-        Get-Content "$Root\windows\install.ps1" -Raw | Invoke-Expression
+        Assert-That 'installs with one line' { Invoke-LikeUser "irm $Releases/install.ps1 | iex" }
+        Assert-That 'installs again over itself' { Invoke-LikeUser "irm $Releases/install.ps1 | iex" }
     } finally {
         Stop-Process -Id $server.Id -Force
     }
+    Open-NewTerminal
+    Assert-That 'runs without changing the script policy' { Invoke-LikeUser 'tetherless version' }
 }
 
 function Use-EthernetAsHotspot {
     $script = "$Program\tetherless.ps1"
     $text = [IO.File]::ReadAllText($script)
-    $wired = $text.Replace("-eq 'Wireless80211'", "-eq 'Ethernet'").Replace(
-        '    $Interface.GetIPProperties().GatewayAddresses |',
-        "    if (-not (Test-Path '$Hotspot')) { return }`n    [pscustomobject]@{ Address = [Net.IPAddress]'$PhoneAddress' } |")
-    if ($wired -eq $text) { throw 'could not prepare the test network' }
-    [IO.File]::WriteAllText($script, $wired)
+    foreach ($change in @(
+            @("-eq 'Wireless80211'", "-eq 'Ethernet'"),
+            @('if ($gateway) {', "if (`$gateway -and (Test-Path '$Hotspot')) {"),
+            @('Gateway = $gateway;', "Gateway = '$PhoneAddress';"))) {
+        if (-not $text.Contains($change[0])) { throw "could not prepare the test network: $($change[0])" }
+        $text = $text.Replace($change[0], $change[1])
+    }
+    [IO.File]::WriteAllText($script, $text)
     New-Item -ItemType File -Force $Hotspot | Out-Null
 }
 
@@ -109,6 +130,13 @@ function Show-Log {
         Get-Content $log -Tail 30 -ErrorAction SilentlyContinue | Out-Host
     }
     Get-ScheduledTask -TaskName 'Tetherless*' -ErrorAction SilentlyContinue | Get-ScheduledTaskInfo | Out-Host
+}
+
+function Show-Cost {
+    $watcher = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*tetherless.ps1* watch' }
+    $process = Get-Process -Id $watcher.ProcessId
+    $minutes = ((Get-Date) - $process.StartTime).TotalMinutes
+    Write-Host ('watching costs {0:n2} s of CPU per minute and {1:n0} MB' -f ($process.CPU / $minutes), ($process.WorkingSet64 / 1MB))
 }
 
 function Test-TrayRunning {
@@ -132,6 +160,7 @@ function Test-Everything {
     Wait-Until 'shows the icon' { Test-TrayRunning }
     Start-Sleep -Seconds 3
     Save-Picture 'on'
+    Get-NetConnectionProfile | Format-Table Name, InterfaceAlias, IPv4Connectivity, IPv6Connectivity | Out-Host
 
     Assert-That 'pauses' { Invoke-Tetherless 'pause' }
     Assert-That 'goes out directly while paused' { Test-SkipsPhone }
@@ -153,13 +182,15 @@ function Test-Everything {
     New-Item -ItemType File $Hotspot | Out-Null
     Wait-Until 'turns on when the hotspot is back' { (Get-State) -eq 'on' }
 
+    Show-Cost
+
     Assert-That 'manual removes automatic mode' { Invoke-Tetherless 'manual' }
     Assert-That 'leaves nothing behind' { Test-NothingLeft }
     Assert-That 'goes out directly in the end' { Test-SkipsPhone }
 }
 
+New-Item -ItemType Directory -Force $Work | Out-Null
 Install-LikeUser
-Assert-That 'installs' { Invoke-Tetherless 'version' }
 Use-EthernetAsHotspot
 Start-Phone
 Start-Sleep -Seconds 2

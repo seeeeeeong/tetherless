@@ -51,7 +51,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: Invoke-ScriptAnalyzer -Path windows -Recurse -Settings windows\PSScriptAnalyzerSettings.psd1 -EnableExit
       - run: Invoke-Pester -Path windows\tests -CI
+        if: ${{ !cancelled() }}
+      - run: windows\tests\pictures.ps1
+        if: ${{ !cancelled() }}
       - run: windows\tests\e2e.ps1
+        if: ${{ !cancelled() }}
+      - name: Antivirus experiment
+        if: ${{ !cancelled() }}
+        run: |
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion
+          Update-MpSignature -ErrorAction Continue
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$env:LOCALAPPDATA\Programs\Tetherless" -DisableRemediation
+          exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
