@@ -22,7 +22,7 @@ function Assert-That([string]$Label, [scriptblock]$Test) {
 }
 
 function Wait-Until([string]$Label, [scriptblock]$Test) {
-    $deadline = (Get-Date).AddSeconds(40)
+    $deadline = (Get-Date).AddSeconds(90)
     while (-not (& $Test)) {
         if ((Get-Date) -gt $deadline) { throw "FAIL: $Label" }
         Start-Sleep -Milliseconds 500
@@ -108,7 +108,7 @@ function Use-EthernetAsHotspot {
             @("-eq 'Wireless80211'", "-eq 'Ethernet'"),
             @('if ($gateway) {', "if (`$gateway -and (Test-Path '$Hotspot')) {"),
             @('Gateway = $gateway;', "Gateway = '$PhoneAddress';"),
-            @("(New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole('Administrators')", '$false'))) {
+            @("(New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)", '$false'))) {
         if (-not $text.Contains($change[0])) { throw "could not prepare the test network: $($change[0])" }
         $text = $text.Replace($change[0], $change[1])
     }
@@ -196,6 +196,11 @@ function Test-Everything {
     Wait-Until 'turns on when the hotspot is back' { (Get-State) -eq 'on' }
 
     Show-Cost
+
+    Get-ServiceProcess 'tetherless.ps1' | Stop-Process -Force
+    Remove-Item "$ServiceDir\run\state"
+    Wait-Until 'starts again after it was killed' { (Get-State) -eq 'on' }
+    Assert-That 'sends traffic through the phone after that' { Test-UsesPhone }
 
     Assert-That 'manual removes automatic mode' { Invoke-Tetherless 'manual' }
     Assert-That 'leaves nothing behind' { Test-NothingLeft }

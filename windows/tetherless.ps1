@@ -365,7 +365,7 @@ function Wait-ForState([string[]]$Expected) {
 
 function Test-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole('Administrators')
+    (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
 function Invoke-Elevated([string]$Task) {
@@ -374,7 +374,9 @@ function Invoke-Elevated([string]$Task) {
         return
     }
     $output = [IO.Path]::GetTempFileName()
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $Task -UserConfig `"$UserConfig`" -Report `"$output`""
+    $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" $Task " +
+        "-UserConfig `"$UserConfig`" -Report `"$output`""
+    Write-Message 'asking Windows for permission'
     try {
         $process = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $arguments -Wait -PassThru
         Get-Content -LiteralPath $output | ForEach-Object { Write-Line $_ }
@@ -405,19 +407,21 @@ function Copy-ServiceFile {
     }
     Copy-Item -LiteralPath $UserConfig -Destination $ServiceConfig -Force
     & icacls.exe $ControlDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
-    Remove-Item -LiteralPath $PauseFile, $StateFile -ErrorAction SilentlyContinue
+    [IO.File]::Delete($PauseFile)
+    [IO.File]::Delete($StateFile)
 }
 
 function New-TaskSetting {
     New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority $NormalPriority `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 }
 
 function Register-WatchTask {
     $script = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ServiceDir\tetherless.ps1`" watch"
+    $everyMinute = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $WatchTask -Force `
         -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $script) `
-        -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+        -Trigger (New-ScheduledTaskTrigger -AtStartup), $everyMinute `
         -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest) `
         -Settings (New-TaskSetting) | Out-Null
     Start-ScheduledTask -TaskName $WatchTask
@@ -464,6 +468,7 @@ function Invoke-Auto {
         Write-Message "updated. It turns on by itself on the phone's hotspot."
         return
     }
+    if (-not $wifi.Network) { throw 'Windows is still setting up this network. Try again in a few seconds.' }
     $settings.PhoneId = $id
     $settings.Hotspot = $wifi.Network
     Save-Configuration $settings $UserConfig
@@ -494,8 +499,7 @@ function Invoke-Manual {
 
 function Show-Status {
     $settings = Read-Configuration $UserConfig
-    $state = Get-State
-    Write-Message $state
+    Write-Message $(if (Test-Installed) { Get-State } else { 'off' })
     Write-Line "automatic: $(if (Test-Installed) { 'yes' } else { 'no' })"
     $wifi = Get-Wifi
     $reply = if ($wifi) { Invoke-Phone $wifi.Gateway $settings.Port 'status' } else { '' }
