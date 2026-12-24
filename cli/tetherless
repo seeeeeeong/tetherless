@@ -60,7 +60,7 @@ usage: tetherless setup|on|off|auto|manual|status|doctor|version
   setup    save the phone's hotspot (and on macOS offer Touch ID for sudo); run once
   on       join the hotspot, wait for the app and route all traffic through it
   off      restore routing and DNS, stop the app and leave the hotspot
-  auto     turn on and off by itself with the phone's hotspot (macOS); run while connected to it
+  auto     turn on and off by itself with the phone's hotspot (macOS); join it before the first run
   manual   go back to tetherless on and off
   status   show the tunnel and the app on the phone
   doctor   find out why there is no internet and how to fix it
@@ -719,12 +719,26 @@ cmd_watch() {
   done
 }
 
+away_from_saved_phone() {
+  automation_installed && [[ -n $PHONE_ID ]] && ! platform on_android_hotspot
+}
+
+update_automation() {
+  sudo -v
+  platform install_daemon "$1"
+  say "updated. It turns on by itself on the phone's hotspot."
+}
+
 cmd_auto() {
   [[ $PLATFORM == darwin ]] || die "tetherless auto supports macOS only"
   load_config
   local binary id
   binary=$(sing_box_path)
   id=$(phone_id)
+  if [[ -z $id ]] && away_from_saved_phone; then
+    update_automation "$binary"
+    return
+  fi
   [[ -n $id ]] || die "no answer from the phone. Join its hotspot, open the Tetherless app (0.7.0 or later) and try again."
   sudo -v
   set_config_value PHONE_ID "$id"

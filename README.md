@@ -45,7 +45,7 @@ tetherless auto
 
 It installs a small background service that turns the tunnel on when this Mac is on your phone's hotspot and the app is running, and off when you leave the hotspot. It asks for your password or Touch ID only during this setup. If the app stops while you are still on the hotspot, the Mac loses internet instead of quietly falling back to tethering; a notification tells you, and opening the app again continues.
 
-Run `tetherless auto` again after updating tetherless or changing its settings. `tetherless manual` removes the service; run it before uninstalling.
+Run `tetherless auto` again after updating tetherless or changing its settings; this works on any network. `tetherless manual` removes the service; run it before uninstalling.
 
 Linux (experimental, needs NetworkManager and systemd-resolved): install sing-box, then
 

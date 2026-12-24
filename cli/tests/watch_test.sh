@@ -42,15 +42,6 @@ knows_the_app_is_back() {
   grep -q 'the app is back' "$WORK/log"
 }
 
-eventually() {
-  local deadline=$((SECONDS + 10))
-  until "$2"; do
-    ((SECONDS < deadline)) || fail "$1"
-    sleep 0.1
-  done
-  echo "ok: $1"
-}
-
 stays() {
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     "$2" || fail "$1"

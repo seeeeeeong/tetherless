@@ -19,3 +19,4 @@ jobs:
       - run: shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh packaging/homebrew/publish.sh
       - run: cli/tests/watch_test.sh
       - run: cli/tests/doctor_test.sh
+      - run: cli/tests/auto_test.sh

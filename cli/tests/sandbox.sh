@@ -25,7 +25,7 @@ create_stubs() {
   stub nohup <<<'exit 125'
   stub uname <<<'echo Darwin'
   stub sudo <<'STUB'
-exec "$@"
+[[ $1 == -v ]] || exec "$@"
 STUB
   stub ps <<'STUB'
 kill -0 "$2" 2>/dev/null && echo sing-box
@@ -96,4 +96,13 @@ fail() {
   echo "FAIL: $1" >&2
   cat "$WORK/log" >&2
   exit 1
+}
+
+eventually() {
+  local deadline=$((SECONDS + 10))
+  until "$2"; do
+    ((SECONDS < deadline)) || fail "$1"
+    sleep 0.1
+  done
+  echo "ok: $1"
 }

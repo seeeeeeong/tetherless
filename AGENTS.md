@@ -34,5 +34,5 @@ make install PREFIX=$HOME/.local  # installs cli/tetherless
 - The proxy runs in the app process on purpose. Do not spawn a child process for it: Android's phantom process killer stops child processes of background apps.
 - Do not set `SO_RCVBUF`/`SO_SNDBUF` on TCP sockets; it turns off Linux buffer autotuning.
 - Release signing comes only from `TETHERLESS_KEYSTORE*` environment variables (GitHub secrets in `release.yml`). Never commit keystores.
-- Tests live in `socks/src/test` and `app/src/test` (plain JVM code only) and mirror the source packages. Server behaviour is tested end to end over loopback sockets. `cli/tests` runs the watcher and the doctor against stubbed system commands (`sandbox.sh`) and never touches the real network. Use documentation or private address ranges in tests, never real addresses.
+- Tests live in `socks/src/test` and `app/src/test` (plain JVM code only) and mirror the source packages. Server behaviour is tested end to end over loopback sockets. `cli/tests` runs the watcher, the doctor and the automatic mode setup against stubbed system commands (`sandbox.sh`) and never touches the real network. Use documentation or private address ranges in tests, never real addresses.
 - Commit messages follow Conventional Commits. Work on a branch and open a PR; squash-merge with the noreply author email.
