@@ -16,7 +16,7 @@ readonly ARTIFACTS="$HERE/artifacts"
 readonly SERVICE_DIR="/Library/Application Support/tetherless"
 readonly PHONE=192.0.2.1
 readonly PHONE_ID=00000000-0000-4000-8000-000000000001
-readonly TAP=local/tetherless
+readonly FORMULA=seeeeeeong/tap/tetherless
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
 phone=
 
@@ -65,17 +65,20 @@ STUB
   touch "$WORK/hotspot"
 }
 
-install_with_homebrew() {
-  local version source app formula
+install_last_release() {
+  brew install "$FORMULA"
+}
+
+install_this_version() {
+  local version source app
   version=$("$ROOT/cli/tetherless" version | cut -d ' ' -f 2)
   source="$WORK/tetherless-$version.tar.gz"
   app="$ROOT/macos/build/Tetherless-macos.zip"
   git -C "$ROOT" archive --prefix=tetherless/ -o "$source" HEAD
-  brew tap-new --no-git "$TAP" >/dev/null
-  formula="$(brew --repository "$TAP")/Formula/tetherless.rb"
-  "$ROOT/packaging/homebrew/render.sh" "file://$source" "$source" "file://$app" "$app" >"$formula"
-  brew install "$TAP/tetherless"
-  brew test "$TAP/tetherless"
+  "$ROOT/packaging/homebrew/render.sh" "file://$source" "$source" "file://$app" "$app" \
+    >"$(brew --repository "${FORMULA%/*}")/Formula/tetherless.rb"
+  brew reinstall "$FORMULA"
+  brew test "$FORMULA"
 }
 
 start_app() {
@@ -152,14 +155,19 @@ clean_up() {
 trap clean_up EXIT
 
 create_wifi
-install_with_homebrew
+install_last_release
 export PATH="$WORK/wifi:$PATH"
 dns_before=$(dns_servers)
 start_app
 sleep 1
 
 check "goes out directly at first" opens_page
-check "auto turns it on" tetherless auto
+check "the last release turns it on" tetherless auto
+check "sends traffic through the phone with the last release" uses_phone
+install_this_version
+check "installs this version over the last release" cmp "$ROOT/cli/tetherless" "$(command -v tetherless)"
+check "keeps sending traffic through the phone" uses_phone
+check "auto updates automatic mode" tetherless auto
 check "reports that it is on" reports on
 check "sends traffic through the phone" uses_phone
 check "doctor finds nothing wrong" tetherless doctor
@@ -190,3 +198,8 @@ check "manual removes automatic mode" tetherless manual
 check "leaves nothing behind" leaves_nothing
 check "goes out directly in the end" skips_phone
 check "restores the DNS servers" test "$(dns_servers)" = "$dns_before"
+
+sudo install -d -o root -g wheel -m 755 "$SERVICE_DIR"
+sudo install -o root -g wheel -m 755 "$WORK"/wifi/* "$SERVICE_DIR"
+check "turns on without anything left from before" tetherless auto
+check "sends traffic through the phone from the start" uses_phone

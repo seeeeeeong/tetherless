@@ -26,6 +26,7 @@ create_stubs() {
   for name in route netstat dscacheutil killall pgrep; do stub "$name" <<<'exit 0'; done
   stub nohup <<<'exit 125'
   stub uname <<<'echo Darwin'
+  stub sw_vers <<<'echo 26.1'
   stub sudo <<'STUB'
 [[ $1 == -v ]] || exec "$@"
 STUB
