@@ -1,10 +1,14 @@
 import argparse
+import json
 import socket
+import ssl
 import struct
 import sys
 import threading
 
-DNS_SERVER = ("8.8.8.8", 53)
+RESOLVER = ("8.8.8.8", 443)
+RESOLVER_NAME = "dns.google"
+A_RECORD = 1
 IP_BOUND_IF = 25
 IP_UNICAST_IF = 31
 BUFFER = 65536
@@ -13,7 +17,9 @@ BUFFER = 65536
 class FakePhone:
     def __init__(self, options):
         self.options = options
-        self.interface = socket.if_nametoindex(options.interface)
+        self.interface = interface_index(options.interface)
+        self.tls = ssl.create_default_context()
+        self.addresses = {}
         self.lock = threading.Lock()
 
     def run(self):
@@ -31,8 +37,8 @@ class FakePhone:
         with client:
             try:
                 serve(client)
-            except (OSError, struct.error, LookupError):
-                pass
+            except (OSError, struct.error, LookupError, ValueError) as error:
+                self.log(f"error: {error!r}")
 
     def serve_control(self, client):
         command = client.recv(BUFFER).decode().strip()
@@ -50,10 +56,7 @@ class FakePhone:
             client.sendall(b"\x05\x07\x00\x01" + bytes(6))
             return
         self.log(f"{host}:{port}")
-        with self.open_cellular(socket.SOCK_STREAM) as remote:
-            remote.settimeout(10)
-            remote.connect((self.resolve(host), port))
-            remote.settimeout(None)
+        with self.connect((self.resolve(host), port)) as remote:
             client.sendall(b"\x05\x00\x00\x01" + bytes(6))
             relay(client, remote)
 
@@ -63,12 +66,15 @@ class FakePhone:
         (length,) = receive(client, 1)
         return receive(client, length).decode()
 
-    def open_cellular(self, kind):
-        cellular = socket.socket(socket.AF_INET, kind)
+    def connect(self, address):
+        cellular = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if sys.platform == "win32":
             cellular.setsockopt(socket.IPPROTO_IP, IP_UNICAST_IF, struct.pack("!I", self.interface))
         else:
             cellular.setsockopt(socket.IPPROTO_IP, IP_BOUND_IF, struct.pack("I", self.interface))
+        cellular.settimeout(10)
+        cellular.connect(address)
+        cellular.settimeout(None)
         return cellular
 
     def resolve(self, host):
@@ -76,28 +82,26 @@ class FakePhone:
             return socket.inet_ntoa(socket.inet_aton(host))
         except OSError:
             pass
-        labels = b"".join(bytes([len(label)]) + label.encode() for label in host.split("."))
-        question = labels + b"\x00" + struct.pack("!2H", 1, 1)
-        with self.open_cellular(socket.SOCK_DGRAM) as resolver:
-            resolver.settimeout(5)
-            resolver.sendto(struct.pack("!6H", 1, 0x0100, 1, 0, 0, 0) + question, DNS_SERVER)
-            return first_address(resolver.recv(BUFFER), 12 + len(question))
+        if host not in self.addresses:
+            self.addresses[host] = self.ask_resolver(host)
+        return self.addresses[host]
+
+    def ask_resolver(self, host):
+        request = f"GET /resolve?name={host}&type=A HTTP/1.0\r\nHost: {RESOLVER_NAME}\r\n\r\n"
+        with self.connect(RESOLVER) as plain:
+            with self.tls.wrap_socket(plain, server_hostname=RESOLVER_NAME) as secure:
+                secure.sendall(request.encode())
+                reply = b"".join(iter(lambda: secure.recv(BUFFER), b""))
+        answers = json.loads(reply.partition(b"\r\n\r\n")[2])["Answer"]
+        return next(answer["data"] for answer in answers if answer["type"] == A_RECORD)
 
     def log(self, line):
         with self.lock, open(self.options.log, "a", encoding="utf-8") as log:
             log.write(f"{line}\n")
 
 
-def first_address(reply, offset):
-    while True:
-        while reply[offset] not in (0,) and reply[offset] < 0xC0:
-            offset += reply[offset] + 1
-        offset += 2 if reply[offset] >= 0xC0 else 1
-        kind, _, _, length = struct.unpack_from("!HHIH", reply, offset)
-        offset += 10
-        if kind == 1:
-            return socket.inet_ntoa(reply[offset : offset + length])
-        offset += length
+def interface_index(interface):
+    return int(interface) if interface.isdigit() else socket.if_nametoindex(interface)
 
 
 def receive(connection, size):
