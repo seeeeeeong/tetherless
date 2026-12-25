@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly VERSION=0.7.0
+readonly VERSION=0.8.0
 readonly CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tetherless"
 readonly CONFIG_FILE="$CONFIG_DIR/config"
 readonly DAEMON_LABEL=io.github.seeeeeeong.tetherless
