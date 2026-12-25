@@ -68,6 +68,21 @@ class AnonymousServerTest {
     }
 
     @Test
+    fun `delivers the answer to a client that has finished sending`() {
+        TcpEchoServer(answersAtTheEnd = true).use { echo ->
+            server().use { server ->
+                SocksTestClient(server.port).anonymous().use { client ->
+                    client.request(1, Endpoint.of(echo.address))
+                    client.socket.getOutputStream().write("hi".toByteArray())
+                    client.socket.shutdownOutput()
+
+                    assertEquals("hi", String(client.socket.getInputStream().readAllBytes()))
+                }
+            }
+        }
+    }
+
+    @Test
     fun `relays repeated UDP datagrams to a domain`() {
         UdpEchoServer(loopback).use { echo ->
             server().use { server ->

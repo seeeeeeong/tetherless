@@ -6,9 +6,10 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import kotlin.concurrent.thread
 
-class TcpEchoServer : Closeable {
+class TcpEchoServer(private val answersAtTheEnd: Boolean = false) : Closeable {
     private val server = ServerSocket(0, 0, InetAddress.getLoopbackAddress())
     val address: InetSocketAddress get() = server.localSocketAddress as InetSocketAddress
 
@@ -16,9 +17,15 @@ class TcpEchoServer : Closeable {
         thread(isDaemon = true) {
             while (!server.isClosed) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true) { socket.use { it.getInputStream().copyTo(it.getOutputStream()) } }
+                thread(isDaemon = true) { socket.use(::echo) }
             }
         }
+    }
+
+    private fun echo(socket: Socket) {
+        val received = socket.getInputStream()
+        val answer = if (answersAtTheEnd) received.readAllBytes().inputStream() else received
+        answer.copyTo(socket.getOutputStream())
     }
 
     override fun close() = server.close()
@@ -55,7 +62,7 @@ class TcpTickServer(private val intervalMillis: Long) : Closeable {
         }
     }
 
-    private fun tick(socket: java.net.Socket) {
+    private fun tick(socket: Socket) {
         socket.use {
             runCatching {
                 while (true) {

@@ -19,7 +19,7 @@ uninstall:
 
 check:
 	./gradlew check
-	shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh cli/tests/e2e/*.sh macos/package.sh packaging/homebrew/*.sh
+	shellcheck -x -P SCRIPTDIR cli/tetherless cli/tests/*.sh cli/tests/e2e/*.sh app/e2e/*.sh macos/package.sh packaging/homebrew/*.sh
 	cli/tests/watch_test.sh
 	cli/tests/doctor_test.sh
 	cli/tests/auto_test.sh
