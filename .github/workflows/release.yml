@@ -70,7 +70,11 @@ jobs:
 
   try:
     needs: release
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Install the release like a user
         run: |
@@ -78,6 +82,7 @@ jobs:
           brew test seeeeeeong/tap/tetherless
           [[ $(tetherless version) == "tetherless ${GITHUB_REF_NAME#v}" ]]
           codesign --verify --strict "$(brew --prefix)/share/tetherless/Tetherless.app"
+          PATH="$PATH:$(brew --prefix)/share/tetherless" sing-box version
 
   try-windows:
     needs: release

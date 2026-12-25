@@ -599,8 +599,14 @@ is_running() {
   [[ $(ps -p "$current" -o comm= 2>/dev/null) == *sing-box ]]
 }
 
+bundled_sing_box() {
+  local binary
+  binary="$(dirname "$0")/../share/tetherless/sing-box"
+  [[ -x $binary ]] && echo "$binary"
+}
+
 sing_box_path() {
-  command -v sing-box || die "sing-box not found. Run: brew install sing-box (or see https://sing-box.sagernet.org/installation/)"
+  command -v sing-box || bundled_sing_box || die "sing-box not found. Run: brew install sing-box (or see https://sing-box.sagernet.org/installation/)"
 }
 
 write_sing_box_config() {

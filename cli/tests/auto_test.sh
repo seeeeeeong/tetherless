@@ -30,7 +30,7 @@ case "$1 $2" in
   "print "*) kill -0 "$service" 2>/dev/null ;;
   "bootout "*) kill "$service" 2>/dev/null ;;
   "bootstrap "*)
-    XDG_CONFIG_HOME="$WORK/Library/Application Support" \
+    XDG_CONFIG_HOME="$WORK/Library/Application Support" PATH="$DAEMON_DIR:$PATH" \
       bash "$DAEMON_DIR/tetherless" watch >>"$WORK/log" 2>&1 &
     echo $! >"$WORK/service"
     ;;
@@ -57,6 +57,10 @@ shows_the_menu() {
 
 has_no_menu() {
   [[ ! -e $MENU_PLIST && ! -e $WORK/menu ]]
+}
+
+copies_bundled_sing_box() {
+  cmp -s "$WORK/share/tetherless/sing-box" "$DAEMON_DIR/sing-box"
 }
 
 leaves_nothing() {
@@ -112,6 +116,14 @@ echo "ok: installs nothing without the phone"
 
 join "$PHONE" ANDROID_METERED
 app "$PHONE_ID"
+mv "$WORK/bin/sing-box" "$WORK/sing-box"
+refuses "says that sing-box is missing" auto "sing-box not found"
+mkdir -p "$WORK/share/tetherless"
+mv "$WORK/sing-box" "$WORK/share/tetherless/sing-box"
+succeeds "turns on with the sing-box that comes with it" "on and automatic"
+holds "copies that sing-box" copies_bundled_sing_box
+run_cli manual >/dev/null
+mv "$WORK/share/tetherless/sing-box" "$WORK/bin/sing-box"
 succeeds "installs and turns on with the phone" "on and automatic"
 eventually "routes traffic through the phone" is_on
 holds "works without the menu bar app" has_no_menu
