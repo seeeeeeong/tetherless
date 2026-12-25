@@ -1,0 +1,43 @@
+name: Something does not work
+description: No internet, tethering data still used, install problems and so on
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of tetherless doctor
+      description: Run it on the computer while connected to the phone's hotspot with the app open.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: computer
+    attributes:
+      label: Computer
+      options:
+        - Mac
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of tetherless version, and the version of macOS, Windows or Linux
+      placeholder: tetherless 0.8.0, Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      description: Model, Android version and, if you like, carrier
+      placeholder: Galaxy S25, Android 16
+    validations:
+      required: true

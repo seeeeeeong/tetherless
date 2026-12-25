@@ -40,9 +40,7 @@ class Tetherless < Formula
     <<~EOS
       Install the Tetherless app on the phone from
         https://github.com/seeeeeeong/tetherless/releases
-      then run once:
-        tetherless setup
-      After an upgrade, update automatic mode and the menu bar icon with:
+      join its hotspot with the app open, then run this once and after every upgrade:
         tetherless auto
       Before uninstalling, turn automatic mode off:
         tetherless manual
