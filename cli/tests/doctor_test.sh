@@ -12,9 +12,9 @@ clean_up() {
 trap clean_up EXIT
 
 finds() {
-  local problem=$1 report
+  local problem=$1 fix=${2:-} report
   report=$(run_cli doctor) && fail "doctor should fail on: $problem"
-  [[ $report == *"FAIL  $problem"* && $report == *"fix: "* ]] || fail "doctor should find: $problem, got: $report"
+  [[ $report == *"FAIL  $problem"* && $report == *"fix: $fix"* ]] || fail "doctor should find: $problem, got: $report"
   echo "ok: finds '$problem'"
 }
 
@@ -38,6 +38,9 @@ finds "the app is running on the phone"
 app "$PHONE_ID"
 finds "the phone has mobile data"
 touch "$WORK/cellular"
+stub pgrep <<<'echo 4711'
+finds "no other sing-box is running" "run: tetherless off, then tetherless on"
+stub pgrep <<<'exit 0'
 finds "the tunnel is on"
 sleep 60 &
 tunnel=$!
@@ -61,4 +64,7 @@ mkdir -p "${PAUSED%/*}"
 touch "$PAUSED"
 finds "automatic mode is not paused"
 rm "$PAUSED"
+stub pgrep <<<'echo 4711'
+finds "no other sing-box is running" "run: tetherless auto"
+stub pgrep <<<'exit 0'
 passes "passes in automatic mode"

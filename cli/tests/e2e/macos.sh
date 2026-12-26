@@ -16,6 +16,7 @@ readonly ARTIFACTS="$HERE/artifacts"
 readonly SERVICE_DIR="/Library/Application Support/tetherless"
 readonly PHONE=192.0.2.1
 readonly PHONE_ID=00000000-0000-4000-8000-000000000001
+readonly TUNNEL_DNS=172.19.0.2
 readonly FORMULA=seeeeeeong/tap/tetherless
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
 phone=
@@ -133,6 +134,18 @@ shows_menu() {
   [[ $(launchctl print "$MENU" 2>/dev/null) == *"state = running"* ]]
 }
 
+leave_older_tunnel() {
+  local run="$HOME/.config/tetherless/run"
+  mkdir -p "$run"
+  sudo install -o "$(id -un)" -m 600 "$SERVICE_DIR/run/sing-box.json" "$run/"
+  echo "$TUNNEL_DNS" >"$run/dns-servers"
+  sudo sh -c "trap '' HUP; '$SERVICE_DIR/sing-box' run -c '$run/sing-box.json' >'$WORK/older.log' 2>&1 & echo \$! >'$run/sing-box.pid'"
+}
+
+names_other_tunnel() {
+  [[ $(tetherless doctor) == *"FAIL  no other sing-box is running"* ]]
+}
+
 leaves_nothing() {
   [[ ! -e $SERVICE_DIR && ! -e /Library/LaunchDaemons/io.github.seeeeeeong.tetherless.plist ]] &&
     ! compgen -G "$HOME/Library/LaunchAgents/io.github.seeeeeeong.*" >/dev/null &&
@@ -197,6 +210,16 @@ eventually "reports that the hotspot is gone" reports no-wifi
 check "goes out directly away from the hotspot" skips_phone
 touch "$WORK/hotspot"
 eventually "turns on when the hotspot is back" reports on
+
+leave_older_tunnel
+rm "$WORK/hotspot"
+eventually "turns off next to a tunnel that an older version left running" reports no-wifi
+touch "$WORK/hotspot"
+eventually "stays off next to that tunnel" reports other-tunnel
+check "doctor names that tunnel" names_other_tunnel
+check "auto replaces that tunnel" tetherless auto
+eventually "sends traffic through the phone without that tunnel" uses_phone
+check "doctor finds nothing wrong without that tunnel" tetherless doctor
 
 check "manual removes automatic mode" tetherless manual
 check "leaves nothing behind" leaves_nothing
