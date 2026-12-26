@@ -7,6 +7,7 @@ readonly INSTALLED="$DAEMON_DIR/tetherless"
 readonly PLIST="$WORK/Library/LaunchDaemons/io.github.seeeeeeong.tetherless.plist"
 readonly MENU_PLIST="$WORK/home/Library/LaunchAgents/io.github.seeeeeeong.tetherless.menu.plist"
 readonly MENU_APP="$WORK/share/tetherless/Tetherless.app"
+older=
 
 create_daemon_stubs() {
   stub chown <<<'exit 0'
@@ -55,6 +56,30 @@ shows_the_menu() {
     grep -q "<string>$MENU_APP/Contents/MacOS/Tetherless</string>" "$MENU_PLIST"
 }
 
+leave_an_older_tunnel_running() {
+  sleep 60 &
+  older=$!
+  echo "$older" >"$RUN/sing-box.pid"
+  echo "$PHONE" >"$RUN/phone"
+  echo "$TUNNEL_DNS" >"$RUN/dns-servers"
+  stub pgrep <<STUB
+kill -0 $older 2>/dev/null && echo $older
+exit 0
+STUB
+}
+
+has_stopped_the_older_tunnel() {
+  ! kill -0 "$older" 2>/dev/null
+}
+
+uses_automatic_dns() {
+  [[ $(cat "$WORK/dns") == Empty ]]
+}
+
+keeps_automatic_mode() {
+  [[ -e $PLIST ]] && is_on
+}
+
 has_no_menu() {
   [[ ! -e $MENU_PLIST && ! -e $WORK/menu ]]
 }
@@ -98,6 +123,7 @@ clean_up() {
     kill "$service" 2>/dev/null || true
     while kill -0 "$service" 2>/dev/null; do sleep 0.1; done
   fi
+  [[ -z $older ]] || kill "$older" 2>/dev/null || true
   rm -rf "$WORK"
 }
 trap clean_up EXIT
@@ -162,10 +188,30 @@ echo "ok: keeps blocking plain tethering when it refuses"
 
 leave
 eventually "turns off away from the hotspot" is_off
+leave_an_older_tunnel_running
 succeeds "updates away from the phone" "updated"
+holds "stops an older tunnel away from the phone" has_stopped_the_older_tunnel
+echo "$ORIGINAL_DNS" >"$WORK/dns"
 join "$PHONE" ANDROID_METERED
 app "$PHONE_ID"
 eventually "still knows the phone after the update" is_on
+
+stub pgrep <<<'echo 4711'
+refuses "names another sing-box" auto "another sing-box is running (pid 4711)"
+holds "keeps automatic mode when it refuses" keeps_automatic_mode
+stub pgrep <<<'exit 0'
+
+leave
+eventually "turns off before the next test" is_off
+leave_an_older_tunnel_running
+join "$PHONE" ANDROID_METERED
+succeeds "turns on although an older version left a tunnel running" "on and automatic"
+holds "stops that tunnel" has_stopped_the_older_tunnel
+leave
+eventually "does not point DNS at that tunnel afterwards" uses_automatic_dns
+echo "$ORIGINAL_DNS" >"$WORK/dns"
+join "$PHONE" ANDROID_METERED
+eventually "turns on before going back to manual" is_on
 
 replies "goes back to manual" manual "manual"
 is_off || fail "is off in manual mode"

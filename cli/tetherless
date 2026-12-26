@@ -17,17 +17,18 @@ automation_installed() {
   [[ -f $DAEMON_PLIST ]]
 }
 
+readonly MANUAL_DIR="$CONFIG_DIR/run"
 if automation_installed; then
   RUN_DIR="$DAEMON_DIR/run"
 else
-  RUN_DIR="$CONFIG_DIR/run"
+  RUN_DIR="$MANUAL_DIR"
 fi
 readonly RUN_DIR
-readonly PID_FILE="$RUN_DIR/sing-box.pid"
+PID_FILE="$RUN_DIR/sing-box.pid"
+DNS_BACKUP="$RUN_DIR/dns-servers"
+PHONE_FILE="$RUN_DIR/phone"
 readonly LOG_FILE="$RUN_DIR/sing-box.log"
 readonly SING_BOX_CONFIG="$RUN_DIR/sing-box.json"
-readonly DNS_BACKUP="$RUN_DIR/dns-servers"
-readonly PHONE_FILE="$RUN_DIR/phone"
 readonly STATE_FILE="$RUN_DIR/state"
 readonly TUNNEL_ADDRESS=172.19.0.1
 readonly TUNNEL_DNS=172.19.0.2
@@ -128,7 +129,7 @@ darwin_point_dns_to_tunnel() {
 darwin_restore_dns() {
   [[ -f $DNS_BACKUP ]] || return 0
   local servers
-  read -r -a servers <<<"$(tr '\n' ' ' <"$DNS_BACKUP")"
+  read -r -a servers <<<"$(grep -vxF "$TUNNEL_DNS" "$DNS_BACKUP" | tr '\n' ' ')"
   if [[ ${#servers[@]} -eq 0 ]]; then
     servers=(Empty)
   fi
@@ -672,6 +673,15 @@ other_tunnels() {
   pgrep -f 'sing-box run' | grep -vx "$(pid || true)" || true
 }
 
+has_no_other_tunnel() {
+  [[ -z $(other_tunnels) ]]
+}
+
+require_no_other_tunnel() {
+  has_no_other_tunnel ||
+    die "another sing-box is running (pid $(other_tunnels | xargs)). Stop it, then turn Wi-Fi off and on to clear its routes."
+}
+
 stop_tunnel() {
   if is_running; then
     sudo kill "$(pid)"
@@ -715,6 +725,11 @@ tunnel_down() {
 release_phone() {
   tunnel_down
   sudo rm -f "$PHONE_FILE"
+}
+
+release_manual_tunnel() {
+  local PID_FILE="$MANUAL_DIR/sing-box.pid" DNS_BACKUP="$MANUAL_DIR/dns-servers" PHONE_FILE="$MANUAL_DIR/phone"
+  release_phone
 }
 
 is_paused() {
@@ -852,6 +867,7 @@ away_from_saved_phone() {
 
 update_automation() {
   sudo -v
+  release_manual_tunnel
   platform install_daemon "$1"
   platform start_menu_app
   say "updated. It turns on by itself on the phone's hotspot."
@@ -869,8 +885,9 @@ cmd_auto() {
   fi
   [[ -n $id ]] || die "no answer from the phone. Join its hotspot, open the Tetherless app (0.7.0 or later) and try again."
   sudo -v
+  release_manual_tunnel
+  require_no_other_tunnel
   set_config_value PHONE_ID "$id"
-  automation_installed || release_phone
   platform install_daemon "$binary"
   say "waiting for the tunnel"
   local deadline=$((SECONDS + WAIT_SECONDS))
@@ -928,9 +945,7 @@ cmd_setup() {
 
 cmd_on() {
   is_running && die "already on. Run tetherless off first."
-  local others
-  others=$(other_tunnels | xargs)
-  [[ -z $others ]] || die "another sing-box is running (pid $others). Stop it, then turn Wi-Fi off and on to clear its routes."
+  require_no_other_tunnel
   load_config
   if automation_installed; then
     rm -f "$PAUSE_FILE"
@@ -1043,7 +1058,8 @@ check_tunnel() {
     restart="run: tetherless auto"
     start="wait ten seconds; if it stays off, run: tetherless auto"
   fi
-  check "the tunnel is on" "$start" is_running &&
+  check "no other sing-box is running" "$restart" has_no_other_tunnel &&
+    check "the tunnel is on" "$start" is_running &&
     check "names are looked up through the tunnel" "$restart" platform dns_is_tunnel &&
     check "this computer reaches the internet" "$restart" computer_reaches_internet
 }
