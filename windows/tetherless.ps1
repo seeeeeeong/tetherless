@@ -8,7 +8,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$Version = '0.8.0'
+$Version = '0.8.1'
 $SystemDir = [Environment]::SystemDirectory
 $PowerShell = Join-Path $SystemDir 'WindowsPowerShell\v1.0\powershell.exe'
 $ProgramFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
