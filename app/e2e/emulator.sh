@@ -25,13 +25,19 @@ fail() {
   exit 1
 }
 
-eventually() {
-  local label=$1 deadline=$((SECONDS + 60))
+within() {
+  local deadline=$((SECONDS + $1))
   shift
   until "$@"; do
-    ((SECONDS < deadline)) || fail "$label"
+    ((SECONDS < deadline)) || return 1
     sleep 1
   done
+}
+
+eventually() {
+  local label=$1
+  shift
+  within 60 "$@" || fail "$label"
   echo "ok: $label"
 }
 
@@ -45,6 +51,17 @@ answers() {
 
 has_root() {
   adb root >/dev/null 2>&1 && adb wait-for-device && [[ $(phone id -u) == 0 ]]
+}
+
+has_sim_for_data() {
+  [[ $(phone settings get global multi_sim_data_call) == [1-9]* ]]
+}
+
+switch_airplane_mode_on_and_off() {
+  echo "the emulator started without a SIM for data"
+  phone cmd connectivity airplane-mode enable
+  sleep 3
+  phone cmd connectivity airplane-mode disable
 }
 
 has_mobile_data() {
@@ -77,6 +94,7 @@ mkdir -p "$ARTIFACTS"
 eventually "the emulator accepts root commands" has_root
 phone svc wifi disable
 phone svc data enable
+within 45 has_sim_for_data || switch_airplane_mode_on_and_off
 eventually "the phone has mobile data" has_mobile_data
 
 adb install "$APK" >/dev/null
