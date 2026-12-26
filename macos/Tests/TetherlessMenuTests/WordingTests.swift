@@ -4,20 +4,16 @@ import TetherlessCore
 @testable import TetherlessMenu
 
 struct WordingTests {
-    @Test(arguments: Message.allCases, Resources.languages)
-    func explainsEveryMessage(message: Message, language: String) {
-        let wording = Resources.wording(language)
+    private let wording = Resources.wording
+
+    @Test(arguments: Message.allCases)
+    func explainsEveryMessage(message: Message) {
         #expect(!wording.title(message).hasSuffix(".title"))
         #expect(!wording.detail(message).hasSuffix(".detail"))
     }
 
-    @Test func translatesTheSameTexts() throws {
-        #expect(try Set(Resources.strings("en").keys) == Set(Resources.strings("ko").keys))
-    }
-
-    @Test func showsHowMuchWentThrough() {
-        let text = Resources.wording("en").traffic(Traffic(received: 320_000_000, sent: 0))
-        #expect(text.contains("320"))
-        #expect(text.contains("down"))
+    @Test func showsSizesInEnglishOnEveryMac() {
+        let text = wording.traffic(Traffic(received: 320_000_000, sent: 0))
+        #expect(text == "320 MB down, 0 bytes up since it turned on")
     }
 }
