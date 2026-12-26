@@ -2,6 +2,8 @@ import Foundation
 import TetherlessCore
 
 public struct Wording {
+    private static let english = Locale(identifier: "en_US")
+
     private let bundle: Bundle
 
     public init(bundle: Bundle = .main) {
@@ -25,6 +27,6 @@ public struct Wording {
     }
 
     private func size(_ bytes: UInt64) -> String {
-        Int64(clamping: bytes).formatted(.byteCount(style: .decimal, spellsOutZero: false))
+        Int64(clamping: bytes).formatted(.byteCount(style: .decimal, spellsOutZero: false).locale(Self.english))
     }
 }

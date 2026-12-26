@@ -9,15 +9,15 @@ import TetherlessCore
 struct PanelImageTests {
     private static let output = ProcessInfo.processInfo.environment["PANEL_IMAGES"].map { URL(filePath: $0) }
 
-    @Test(arguments: Message.allCases, Resources.languages)
-    func fitsEveryMessage(message: Message, language: String) async throws {
+    @Test(arguments: Message.allCases)
+    func fitsEveryMessage(message: Message) async throws {
         let model = try await model(showing: message)
         #expect(model.message == message)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let panel = PanelView(model: model, wording: Resources.wording(language), version: "1.0.0")
+            let panel = PanelView(model: model, wording: Resources.wording, version: "1.0.0")
             let image = try #require(render(panel, appearance: appearance))
             #expect(image.size.width == 300)
-            try save(image, as: "\(message.rawValue)-\(language)-\(appearance == .aqua ? "light" : "dark")")
+            try save(image, as: "\(message.rawValue)-\(appearance == .aqua ? "light" : "dark")")
         }
     }
 

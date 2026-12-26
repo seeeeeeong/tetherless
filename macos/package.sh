@@ -11,7 +11,7 @@ version=$(sed -n 's/^readonly VERSION=//p' ../cli/tetherless)
 rm -rf "$APP" "$ARCHIVE"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$("${BUILD[@]}" --show-bin-path)/Tetherless" "$APP/Contents/MacOS/"
-cp -R Resources/AppIcon.icns Resources/*.lproj "$APP/Contents/Resources/"
+cp -R Resources/AppIcon.icns Resources/en.lproj "$APP/Contents/Resources/"
 sed "s/@VERSION@/$version/" Resources/Info.plist >"$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 ditto -c -k --keepParent "$APP" "$ARCHIVE"

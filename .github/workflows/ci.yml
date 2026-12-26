@@ -34,6 +34,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Use a Korean Mac, where the menu bar app has to stay English
+        run: |
+          defaults write -g AppleLanguages -array ko-KR
+          defaults write -g AppleLocale ko_KR
       - run: cli/tests/watch_test.sh
       - run: cli/tests/doctor_test.sh
       - run: cli/tests/auto_test.sh
