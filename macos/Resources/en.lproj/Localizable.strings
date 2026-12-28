@@ -24,5 +24,6 @@
 "copy" = "Copy";
 "copied" = "Copied";
 "help" = "Help";
+"star" = "Star on GitHub";
 "hide" = "Hide Icon";
 "hide.explanation" = "Tetherless keeps working. The icon comes back when you log in again or run tetherless auto.";
