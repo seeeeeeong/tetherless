@@ -9,7 +9,9 @@
 Many plans come with plenty of data for the phone and only a little for the hotspot. Tetherless sends everything your computer does through an app on your Android phone, so Android counts it as that app's data instead of tethering. No root.
 
 <p align="center">
-  <img src="docs/images/overview.png" width="760" alt="The Tetherless app turned on on the phone, and its panel in the Mac's menu bar, which says: Using your phone's data. Everything on this Mac goes out through the app on your phone.">
+  <img src="docs/images/demo.gif" width="760" alt="The Tetherless app is opened on the phone. The panel in the Mac's menu bar changes from: The phone app isn't open, to: Using your phone's data. Its data count starts to rise.">
+  <br>
+  <sub>Real app screens put together, not a recording of a live connection.</sub>
 </p>
 
 - **Everything goes through**, not only the browser: `git push`, package managers, SSH, games and video calls, over TCP and UDP.
