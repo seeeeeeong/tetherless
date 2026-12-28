@@ -81,7 +81,7 @@ tetherless doctor
 
 ## 윈도우 (베타)
 
-윈도우 10(1809) 이상에서 씁니다. 시험용 컴퓨터에서는 확인했지만, 실제 노트북에서 써 본 사람은 아직 없습니다. 써 보셨다면 되는지 안 되는지 [이슈](https://github.com/seeeeeeong/tetherless/issues)에 남겨 주세요. 한국어로 쓰셔도 됩니다. 업데이트와 삭제 방법, 안 되는 경우는 [영어 설명서](README.md#windows-beta)에 있습니다.
+윈도우 10(1809) 이상에서 씁니다. 시험용 컴퓨터에서는 확인했지만, 실제 노트북에서 써 본 사람은 아직 없습니다. 써 보셨다면 되는지 안 되는지 [이 글](https://github.com/seeeeeeong/tetherless/issues/26)에 댓글로 남겨 주세요. 한국어로 쓰셔도 됩니다. 업데이트와 삭제 방법, 안 되는 경우는 [영어 설명서](README.md#windows-beta)에 있습니다.
 
 ## 자주 묻는 질문
 
@@ -96,6 +96,10 @@ tetherless doctor
 ## 더 보기
 
 [다른 앱과 비교](README.md#how-it-compares), [리눅스에서 쓰기](README.md#linux-experimental), [작동 원리](docs/how-it-works.md)는 영어로 되어 있습니다.
+
+## 같은 개발자의 다른 앱
+
+[skiff](https://github.com/seeeeeeong/skiff)는 맥과 폰 브라우저 사이에서 파일과 글을 주고받는 앱이고, [Tender](https://github.com/seeeeeeong/tender)는 안드로이드 폰을 맥의 보조 화면으로 쓰는 앱입니다. 설명은 영어로 되어 있습니다.
 
 ## 라이선스
 

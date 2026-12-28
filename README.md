@@ -102,7 +102,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\Tetherless", "$env:APPDATA\Teth
 
 It cannot be installed while Smart App Control is on, because Windows then blocks scripts like this one. If a company VPN has its own DNS server, its names are not found while the tunnel is on; run `tetherless pause` when you need them.
 
-Beta means: every change is tested on a Windows Server 2025 machine with a stand-in for the phone, but nobody has tried it on a real laptop with Wi-Fi yet. If something does not work, please [open an issue](https://github.com/seeeeeeong/tetherless/issues) with the output of `tetherless doctor`.
+Beta means: every change is tested on a Windows Server 2025 machine with a stand-in for the phone, but nobody has tried it on a real laptop with Wi-Fi yet. If you have one, [this request](https://github.com/seeeeeeong/tetherless/issues/26) lists what to try. If something does not work, please [open an issue](https://github.com/seeeeeeong/tetherless/issues) with the output of `tetherless doctor`.
 
 ### Linux (experimental)
 
@@ -133,6 +133,10 @@ IPv4 only, no inbound connections. On Intel Macs, Homebrew warns that it no long
 **Who can connect?** Only devices on the phone's hotspot. The proxy has no password and refuses cellular and Tailscale peers.
 
 **How fast is it?** In our tests on a Korean 5G network, four parallel downloads reached 116 to 334 Mbps. It mostly depends on the signal; details are in [the design notes](docs/how-it-works.md#measurements).
+
+## Also by the author
+
+[skiff](https://github.com/seeeeeeong/skiff) sends files and text between a Mac and a phone's browser, and [Tender](https://github.com/seeeeeeong/tender) uses an Android phone as a second display for a Mac.
 
 ## License
 
