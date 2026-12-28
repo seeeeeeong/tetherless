@@ -1,5 +1,7 @@
 # Tetherless
 
+**English** | [한국어](README.ko.md)
+
 [![ci](https://github.com/seeeeeeong/tetherless/actions/workflows/ci.yml/badge.svg)](https://github.com/seeeeeeong/tetherless/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/seeeeeeong/tetherless)](https://github.com/seeeeeeong/tetherless/releases)
 [![license](https://img.shields.io/github/license/seeeeeeong/tetherless)](LICENSE)
